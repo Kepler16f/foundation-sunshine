@@ -84,7 +84,8 @@ case "$profile" in
 
     pids=(); names=()
     background() { local name="$1"; shift; "$@" & pids+=($!); names+=("$name"); }
-    background build-deps sparse_submodule third-party/build-deps dist/Windows-AMD64
+    build_deps_arch="${BUILD_DEPS_ARCH:-Windows-AMD64}"
+    background build-deps sparse_submodule third-party/build-deps "dist/${build_deps_arch}"
     background AMF sparse_submodule third-party/AMF amf/public/include
     background plain update -- "${plain[@]}"
     # The Granite chain is the slowest, so it gets its own job and starts at once.

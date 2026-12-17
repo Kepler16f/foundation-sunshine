@@ -52,14 +52,22 @@ pkg_check_modules(MINIUPNP miniupnpc REQUIRED)
 
 # ffmpeg pre-compiled binaries
 if(WIN32)
-    set(FFMPEG_PLATFORM_LIBRARIES mfplat ole32 strmiids mfuuid vpl MinHook)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64|AARCH64)$")
+        set(FFMPEG_PLATFORM_LIBRARIES mfplat ole32 strmiids mfuuid vpl)
+    else()
+        set(FFMPEG_PLATFORM_LIBRARIES mfplat ole32 strmiids mfuuid vpl MinHook)
+    endif()
 elseif(UNIX AND NOT APPLE)
     set(FFMPEG_PLATFORM_LIBRARIES numa va va-drm va-x11 X11)
 endif()
 
 if(NOT DEFINED FFMPEG_PREPARED_BINARIES)
+    set(_sunshine_build_deps_arch "${CMAKE_SYSTEM_PROCESSOR}")
+    if(WIN32 AND _sunshine_build_deps_arch MATCHES "^(ARM64|arm64|aarch64|AARCH64)$")
+        set(_sunshine_build_deps_arch "ARM64")
+    endif()
     set(FFMPEG_PREPARED_BINARIES
-            "${CMAKE_SOURCE_DIR}/third-party/build-deps/dist/${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+            "${CMAKE_SOURCE_DIR}/third-party/build-deps/dist/${CMAKE_SYSTEM_NAME}-${_sunshine_build_deps_arch}")
 
     # check if the directory exists
     if(NOT EXISTS "${FFMPEG_PREPARED_BINARIES}")

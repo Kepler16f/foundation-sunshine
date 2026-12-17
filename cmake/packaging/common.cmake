@@ -54,6 +54,7 @@ if(WIN32)
         set(TAURI_TARGET_DIR "${SUNSHINE_SOURCE_ASSETS_DIR}/common/sunshine-control-panel/src-tauri/target")
         set(_candidate_gui_dirs
                 "${TAURI_TARGET_DIR}/release"
+                "${TAURI_TARGET_DIR}/aarch64-pc-windows-msvc/release"
                 "${TAURI_TARGET_DIR}/x86_64-pc-windows-gnu/release"
                 "${TAURI_TARGET_DIR}/x86_64-pc-windows-msvc/release")
         set(_local_gui_timestamp "")

@@ -74,6 +74,7 @@ SYSTEM_DLLS = {
     "ws2_32.dll",
     "wsock32.dll",
     "ucrtbase.dll",
+    "minhook-detours.arm64.release.dll",
 }
 SYSTEM_PREFIXES = ("api-ms-win-", "ext-ms-win-")
 

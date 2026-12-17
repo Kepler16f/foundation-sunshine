@@ -1,0 +1,435 @@
+name: Build Windows ARM64 (WoA Native)
+
+on:
+  push:
+    branches:
+      - port/windows-arm64
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target version string (without leading v)'
+        required: false
+        default: '2026.1217.0.arm64'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TARGET_VERSION: ${{ inputs.version || '2026.1217.0.arm64' }}
+  PANEL_VERSION: '2026.1217.0-arm64'
+
+jobs:
+  build_panel_arm64:
+    name: Panel (Windows ARM64)
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_TARGET_DIR: ${{ github.workspace }}\.panel-target
+    steps:
+      - name: Keep LF line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout Sunshine and Panel submodule
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Init Panel submodule
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 -- src_assets/common/sunshine-control-panel
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Rust (aarch64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: panel-arm64-v1
+          workspaces: |
+            src_assets/common/sunshine-control-panel/src-tauri -> ../../../.panel-target
+            src_assets/common/sunshine-control-panel/native-plugins -> ../../../.panel-target
+
+      - name: Activate MSVC ARM64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: arm64
+
+      - name: Inject ARM64 version into Panel manifests
+        shell: bash
+        working-directory: src_assets/common/sunshine-control-panel
+        run: |
+          set -euo pipefail
+          VERSION="$PANEL_VERSION"
+          echo "Injecting Panel version: $VERSION"
+          node -e "
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            pkg.version = '$VERSION';
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+            const conf = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+            conf.version = '$VERSION';
+            fs.writeFileSync('src-tauri/tauri.conf.json', JSON.stringify(conf, null, 2) + '\n');
+          "
+          sed -i '0,/^version = ".*"/s//version = "'"$VERSION"'"/' src-tauri/Cargo.toml
+          sed -i '0,/^version = ".*"/s//version = "'"$VERSION"'"/' native-plugins/stylus/Cargo.toml
+          cargo update --workspace --manifest-path src-tauri/Cargo.toml
+          cargo update --workspace --manifest-path native-plugins/Cargo.toml
+
+      - name: Install Panel npm dependencies and build renderer
+        shell: pwsh
+        working-directory: src_assets/common/sunshine-control-panel
+        env:
+          PANEL_REQUIRE_SETTINGS_DATA: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:SETTINGS_DATA_DIR = Join-Path $env:GITHUB_WORKSPACE 'src_assets\common\assets\web\config\settingsData'
+          Write-Host "SETTINGS_DATA_DIR=$env:SETTINGS_DATA_DIR"
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:renderer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build native stylus plugin (ARM64)
+        shell: pwsh
+        working-directory: src_assets/common/sunshine-control-panel
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/build-native-plugins.ps1 -Configuration Release -Target aarch64-pc-windows-msvc
+
+      - name: Build Tauri Panel (ARM64 release)
+        shell: pwsh
+        working-directory: src_assets/common/sunshine-control-panel
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target aarch64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage and verify Panel ARM64 binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $targetDir = Join-Path $env:CARGO_TARGET_DIR 'aarch64-pc-windows-msvc\release'
+          $outDir = Join-Path $env:GITHUB_WORKSPACE 'panel-arm64-out'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          Copy-Item (Join-Path $targetDir 'sunshine-gui.exe') $outDir -Force
+          Copy-Item (Join-Path $targetDir 'alkaidlab-plugin-stylus.dll') $outDir -Force
+          if (Test-Path (Join-Path $targetDir 'WebView2Loader.dll')) {
+            Copy-Item (Join-Path $targetDir 'WebView2Loader.dll') $outDir -Force
+          }
+          foreach ($f in Get-ChildItem $outDir -File) {
+            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+            Write-Host ("{0}: {1} bytes, PE Machine=0x{2:X4}" -f $f.Name, $f.Length, $machine)
+            if ($machine -ne 0xAA64) {
+              throw "$($f.Name) is not ARM64 (0xAA64), got 0x$($machine.ToString('X4'))"
+            }
+          }
+
+      - name: Upload Panel ARM64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sunshine-panel-arm64
+          path: panel-arm64-out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build_sunshine_arm64:
+    name: Core (Windows ARM64)
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    steps:
+      - name: Keep LF line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Init submodules (Windows-ARM64 build-deps)
+        shell: bash
+        env:
+          BUILD_DEPS_ARCH: Windows-ARM64
+        run: |
+          set -euo pipefail
+          scripts/ci/init-submodules.sh windows
+          ls -la third-party/build-deps/dist/Windows-ARM64/lib
+
+      - name: Defender exclusions
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath 'C:\msys64', $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction SilentlyContinue
+
+      - name: Setup MSYS2 (clangarm64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: clangarm64
+          update: true
+          install: >-
+            git
+            diffutils
+            curl
+            mingw-w64-clang-aarch64-ccache
+            mingw-w64-clang-aarch64-cmake
+            mingw-w64-clang-aarch64-ninja
+            mingw-w64-clang-aarch64-toolchain
+            mingw-w64-clang-aarch64-pkgconf
+            mingw-w64-clang-aarch64-python
+            mingw-w64-clang-aarch64-cppwinrt
+            mingw-w64-clang-aarch64-curl-winssl
+            mingw-w64-clang-aarch64-miniupnpc
+            mingw-w64-clang-aarch64-nlohmann-json
+            mingw-w64-clang-aarch64-libvpl
+            mingw-w64-clang-aarch64-openssl
+            mingw-w64-clang-aarch64-opus
+            mingw-w64-clang-aarch64-zlib
+            mingw-w64-clang-aarch64-libiconv
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Fetch foundation-ui and build Web UI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = (Get-Content scripts/ci/foundation-ui.sha -Raw).Trim()
+          $dir = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) 'ds5-ui-m3e'
+          git init -q $dir
+          git -C $dir fetch -q --depth 1 https://github.com/AlkaidLab/foundation-ui $sha
+          git -C $dir -c advice.detachedHead=false checkout -q FETCH_HEAD
+          npm ci --prefix $dir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $env:SUNSHINE_SOURCE_ASSETS_DIR = Join-Path $env:GITHUB_WORKSPACE 'src_assets'
+          $env:SUNSHINE_ASSETS_DIR = Join-Path $env:GITHUB_WORKSPACE 'build'
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}\.ccache
+          key: ccache-win-arm64-${{ github.sha }}
+          restore-keys: |
+            ccache-win-arm64-
+
+      - name: Create placeholder GUI dir for CMake configure
+        shell: pwsh
+        run: |
+          $placeholder = Join-Path $env:RUNNER_TEMP 'gui-placeholder'
+          New-Item -ItemType Directory -Force -Path $placeholder | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $placeholder 'sunshine-gui.exe'), 'placeholder')
+          [System.IO.File]::WriteAllText((Join-Path $placeholder 'alkaidlab-plugin-stylus.dll'), 'placeholder')
+          "GUI_PLACEHOLDER_DIR=$placeholder" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Configure Sunshine (Windows ARM64)
+        shell: msys2 {0}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BRANCH: master
+          BUILD_VERSION: v${{ env.TARGET_VERSION }}
+          COMMIT: ${{ github.sha }}
+          SUNSHINE_BUILD_COMMIT: ${{ github.sha }}
+          SUNSHINE_BUILD_BRANCH: port/windows-arm64
+          SUNSHINE_BUILD_CHANNEL: dev
+          SUNSHINE_BUILD_BUILDER: ci
+          SUNSHINE_BUILD_CI_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CCACHE_DIR: ${{ github.workspace }}\.ccache
+          CCACHE_MAXSIZE: 2G
+          CCACHE_COMPILERCHECK: content
+          CCACHE_SLOPPINESS: pch_defines,time_macros
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          ccache --zero-stats
+          export PATH="$PATH:/c/Program Files/dotnet"
+          export SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
+          GUI_POSIX="$(cygpath -m "$GUI_PLACEHOLDER_DIR")"
+          cmake \
+            -B build \
+            -G Ninja \
+            -S . \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
+            -DSUNSHINE_PRECOMPILED_HEADERS=ON \
+            -DFETCH_GUI=OFF \
+            "-DGUI_DIR=$GUI_POSIX" \
+            -DBUILD_DOCS=OFF \
+            -DBUILD_TESTS=OFF \
+            -DBUILD_TRAY_TESTS=OFF \
+            -DBUILD_WEB_UI=OFF \
+            -DSUNSHINE_RTX_HDR=OFF \
+            -DSUNSHINE_DLSSNR=OFF \
+            -DSUNSHINE_BUILD_MAT_CAPTURE=OFF \
+            -DDRIVER_DEPS_REQUIRED=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DSUNSHINE_ASSETS_DIR=assets \
+            -DSUNSHINE_PUBLISHER_NAME="Kepler16f-WoA" \
+            -DSUNSHINE_PUBLISHER_WEBSITE="https://github.com/AlkaidLab/foundation-sunshine" \
+            -DSUNSHINE_PUBLISHER_ISSUE_URL="https://github.com/AlkaidLab/foundation-sunshine/issues"
+
+      - name: Build Sunshine (Windows ARM64)
+        shell: msys2 {0}
+        env:
+          CCACHE_DIR: ${{ github.workspace }}\.ccache
+          CCACHE_MAXSIZE: 2G
+          CCACHE_COMPILERCHECK: content
+          CCACHE_SLOPPINESS: pch_defines,time_macros
+          CCACHE_DEPEND: '1'
+        run: |
+          set -euo pipefail
+          ninja -C build
+          ccache --show-stats
+
+      - name: Verify PE architecture and imports
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/check-windows-release.py build/sunshine.exe
+          for tool in dxgi-info audio-info sunshinesvc alkaidlab_pyrowave_probe; do
+            python3 scripts/ci/check-windows-release.py "build/tools/$tool.exe"
+          done
+          python3 - <<'PY'
+          import pathlib, struct, sys
+          targets = [
+            "build/sunshine.exe",
+            "build/tools/sunshinesvc.exe",
+            "build/tools/dxgi-info.exe",
+            "build/tools/audio-info.exe",
+            "build/tools/qiin-tabtip.exe",
+            "build/tools/alkaidlab_pyrowave_probe.exe",
+          ]
+          for t in targets:
+            data = pathlib.Path(t).read_bytes()
+            pe = struct.unpack_from("<I", data, 0x3C)[0]
+            machine = struct.unpack_from("<H", data, pe + 4)[0]
+            print(f"{t}: {len(data)} bytes, PE Machine=0x{machine:04X}")
+            if machine != 0xAA64:
+              print(f"ERROR: {t} is not ARM64 (0xAA64)!", file=sys.stderr)
+              sys.exit(1)
+          PY
+
+      - name: Run sunshine.exe --version without MSYS2 on PATH
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          & "$env:GITHUB_WORKSPACE\build\sunshine.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "sunshine.exe --version failed with exit code $LASTEXITCODE" }
+
+      - name: Stage install tree and strip debug symbols
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          rm -rf staging
+          cmake --install build --prefix staging
+          for bin in staging/sunshine.exe staging/tools/sunshinesvc.exe staging/tools/dxgi-info.exe staging/tools/audio-info.exe staging/tools/alkaidlab_pyrowave_probe.exe; do
+            if [[ -f "$bin" ]]; then
+              llvm-strip --strip-debug "$bin"
+            fi
+          done
+          python3 tools/pe_symbols.py --recursive staging || true
+          # Remove placeholder GUI files before uploading core staging
+          rm -f staging/assets/gui/sunshine-gui.exe staging/assets/gui/alkaidlab-plugin-stylus.dll
+          ls -la staging
+
+      - name: Upload core staging artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sunshine-core-staging-arm64
+          path: staging
+          if-no-files-found: error
+          retention-days: 7
+
+  package_arm64:
+    name: Package Portable (Windows ARM64)
+    needs: [build_panel_arm64, build_sunshine_arm64]
+    if: always() && !cancelled() && needs.build_sunshine_arm64.result == 'success'
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - name: Download Core staging
+        uses: actions/download-artifact@v4
+        with:
+          name: sunshine-core-staging-arm64
+          path: package/Sunshine
+
+      - name: Download ARM64 Panel (if succeeded)
+        if: needs.build_panel_arm64.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: sunshine-panel-arm64
+          path: package/Sunshine/assets/gui
+
+      - name: Fallback to official Panel if ARM64 Panel failed
+        if: needs.build_panel_arm64.result != 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Warning "ARM64 Panel build did not succeed; fetching latest AlkaidLab/foundation-panel release as fallback"
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/AlkaidLab/foundation-panel/releases/latest" -Headers @{ "User-Agent" = "ci" }
+          $asset = $rel.assets | Where-Object { $_.name -eq "sunshine-gui-windows-x64.zip" } | Select-Object -First 1
+          $zip = Join-Path $env:RUNNER_TEMP "panel-fallback.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip
+          New-Item -ItemType Directory -Force -Path "package/Sunshine/assets/gui" | Out-Null
+          Expand-Archive -Path $zip -DestinationPath "package/Sunshine/assets/gui" -Force
+
+      - name: Audit packaged binaries and create ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Resolve-Path "package/Sunshine"
+          $report = @()
+          foreach ($f in Get-ChildItem $root -Recurse -File -Include *.exe,*.dll) {
+            try {
+              $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+              if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { continue }
+              $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+              $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+              $arch = switch ($machine) {
+                0xAA64 { "ARM64" }
+                0x8664 { "x64" }
+                0x014C { "x86" }
+                default { ("0x{0:X4}" -f $machine) }
+              }
+              $rel = $f.FullName.Substring($root.Path.Length + 1)
+              $report += ("{0,-8} {1,10}  {2}" -f $arch, $f.Length, $rel)
+            } catch {}
+          }
+          $report | Sort-Object | Tee-Object -FilePath "package/Sunshine/ARM64_BINARY_MANIFEST.txt"
+          $zipName = "Sunshine.v$($env:TARGET_VERSION).Portable-arm64.zip"
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Compress-Archive -Path "package/Sunshine/*" -DestinationPath "dist/$zipName" -CompressionLevel Optimal -Force
+          Get-ChildItem "dist" | Format-Table Name, Length
+
+      - name: Upload Portable ARM64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunshine-Windows-ARM64-Portable
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

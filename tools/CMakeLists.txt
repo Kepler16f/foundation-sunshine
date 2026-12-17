@@ -25,11 +25,15 @@ if(WIN32)
         # cmake/packaging/windows.cmake installs from it in the parent scope
         set(SPARXIE_LAUNCH_PUBLISH_DIR "${SPARXIE_LAUNCH_PUBLISH_DIR}" PARENT_SCOPE)
         file(GLOB SPARXIE_LAUNCH_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sparxie-launch/*.cs")
+        set(_sparxie_rid "win-x64")
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64|AARCH64)$")
+            set(_sparxie_rid "win-arm64")
+        endif()
         add_custom_command(
             OUTPUT "${SPARXIE_LAUNCH_PUBLISH_DIR}/sparxie-launch.exe"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${SPARXIE_LAUNCH_PUBLISH_DIR}"
             COMMAND "${SPARXIE_LAUNCH_DOTNET}" publish "${CMAKE_CURRENT_SOURCE_DIR}/sparxie-launch/Sparxie.Launch.csproj"
-                    --configuration "$<CONFIG>" --output "${SPARXIE_LAUNCH_PUBLISH_DIR}"
+                    --configuration "$<CONFIG>" --runtime "${_sparxie_rid}" --output "${SPARXIE_LAUNCH_PUBLISH_DIR}"
                     # MSBuild defaults bin/obj next to the csproj; redirect them into the build tree
                     # so publishing does not drop build artifacts into the source checkout.
                     -p:BaseOutputPath="${CMAKE_CURRENT_BINARY_DIR}/sparxie-launch-bin/"

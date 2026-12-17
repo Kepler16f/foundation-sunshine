@@ -66,6 +66,13 @@ endforeach()
 # gcc complains about misleading indentation in some mingw includes
 list(APPEND SUNSHINE_COMPILE_OPTIONS -Wno-misleading-indentation)
 
+# Disable noisy warnings on Windows ARM64 (clangarm64 / Boost / ViGEmClient)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64|AARCH64)$")
+    list(APPEND SUNSHINE_COMPILE_OPTIONS -Wno-dll-attribute-on-redeclaration)
+    list(APPEND SUNSHINE_COMPILE_OPTIONS -Wno-unknown-warning-option)
+    list(APPEND SUNSHINE_COMPILE_OPTIONS -Wno-unused-variable)
+endif()
+
 # gcc15 complains about non-template type 'coroutine_handle' used as a template in Windows.Foundation.h.
 # This is added only for GNU below because Clang diagnoses the option itself as unknown.
 
@@ -321,6 +328,16 @@ set(PLATFORM_TARGET_FILES
         ${NVENC_SOURCES}
         ${AMF_SOURCES})
 
+set(_sunshine_mingw_runtime_libs libwinpthread.a)
+find_library(_sunshine_libssp_a NAMES libssp.a)
+if(_sunshine_libssp_a)
+    list(PREPEND _sunshine_mingw_runtime_libs libssp.a)
+endif()
+find_library(_sunshine_libstdcxx_a NAMES libstdc++.a)
+if(_sunshine_libstdcxx_a)
+    list(PREPEND _sunshine_mingw_runtime_libs libstdc++.a)
+endif()
+
 list(PREPEND PLATFORM_LIBRARIES
         advapi32
         authz
@@ -333,9 +350,7 @@ list(PREPEND PLATFORM_LIBRARIES
         hid
         iphlpapi
         ksuser
-        libssp.a
-        libstdc++.a
-        libwinpthread.a
+        ${_sunshine_mingw_runtime_libs}
         minhook::minhook
         nlohmann_json::nlohmann_json
         ntdll

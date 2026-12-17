@@ -105,6 +105,12 @@ endif ()
 # Hardening: include zlib1.dll (loaded via LoadLibrary() in openssl's libcrypto.a)
 install(FILES "${ZLIB}" DESTINATION "." COMPONENT application)
 
+# ARM64 uses prebuilt minhook-detours DLL; ship it beside sunshine.exe and stage it in the build tree for runtime checks.
+if(DEFINED _MINHOOK_DLL AND EXISTS "${_MINHOOK_DLL}")
+  install(FILES "${_MINHOOK_DLL}" DESTINATION "." COMPONENT application)
+  file(COPY "${_MINHOOK_DLL}" DESTINATION "${CMAKE_BINARY_DIR}")
+endif()
+
 # Adding tools
 install(TARGETS dxgi-info RUNTIME DESTINATION "tools" COMPONENT dxgi)
 install(TARGETS audio-info RUNTIME DESTINATION "tools" COMPONENT audio)
