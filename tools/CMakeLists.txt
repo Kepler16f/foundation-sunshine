@@ -215,6 +215,8 @@ if(WIN32)
     target_link_libraries(vtouch-poc
             PRIVATE Boost::asio
             Boost::system
+            Threads::Threads
+            libwinpthread.a
             shell32
             ole32
             user32

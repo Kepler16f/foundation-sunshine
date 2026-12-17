@@ -3,6 +3,7 @@
  * @brief Isolated asynchronous Webhook delivery runtime.
  */
 
+#include "src/atomic_shared_ptr.h"
 #include "webhook.h"
 
 #include <algorithm>
@@ -53,7 +54,7 @@ namespace webhook {
     constexpr int MAX_PRODUCTION_ATTEMPTS = 3;
     constexpr auto RATE_LIMIT_WINDOW = 1min;
     constexpr auto MAX_RETRY_AFTER = 60s;
-    std::atomic<std::shared_ptr<const configuration_t>> active_configuration {
+    sunshine::atomic_shared_ptr_t<const configuration_t> active_configuration {
       std::make_shared<const configuration_t>()
     };
 

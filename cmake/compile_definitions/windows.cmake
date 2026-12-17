@@ -165,6 +165,9 @@ foreach(nvenc_sdk_entry IN LISTS nvenc_sdk_entries)
 endforeach()
 
 include_directories(SYSTEM "${CMAKE_SOURCE_DIR}/third-party/nvenc-headers")
+if(NOT EXISTS "${FFMPEG_INCLUDE_DIRS}/ffnvcodec/nvEncodeAPI.h")
+    include_directories(SYSTEM "${CMAKE_SOURCE_DIR}/third-party/nvenc-headers/1301/include")
+endif()
 file(GLOB_RECURSE NVENC_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/src/nvenc/*.h"
         "${CMAKE_SOURCE_DIR}/src/nvenc/*.cpp")

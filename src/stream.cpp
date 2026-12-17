@@ -2,6 +2,7 @@
  * @file src/stream.cpp
  * @brief Definitions for the streaming protocols.
  */
+#include "atomic_shared_ptr.h"
 #include "endpoint_refresh.h"
 #include "process.h"
 #include "spatial_transport/mat_live_session.h"
@@ -698,7 +699,7 @@ namespace stream {
       safe::mail_raw_t::event_t<video::dynamic_param_t> dynamic_param_change_events;  // 新增：动态参数调整事件
 
       std::unique_ptr<platf::deinit_t> qos;
-      std::atomic<endpoint_refresh_ptr> endpoint_refresh { nullptr };
+      sunshine::atomic_shared_ptr_t<endpoint_refresh_t> endpoint_refresh { nullptr };
     } video;
 
     struct {
@@ -721,7 +722,7 @@ namespace stream {
 
       bool enable_mic;
       bool mic_registered { false };
-      std::atomic<endpoint_refresh_ptr> endpoint_refresh { nullptr };
+      sunshine::atomic_shared_ptr_t<endpoint_refresh_t> endpoint_refresh { nullptr };
     } audio;
 
     struct {

@@ -5,6 +5,7 @@
 #define BOOST_BIND_GLOBAL_PLACEHOLDERS
 
 #include "diagnostics.h"
+#include "src/atomic_shared_ptr.h"
 #include "src/audio.h"
 #include "src/audio_devices.h"
 #include "src/config.h"
@@ -147,7 +148,7 @@ namespace confighttp::diagnostics {
       static constexpr std::uintmax_t MAX_LOG_CACHE_SIZE = 4 * 1024 * 1024;  // 4 MB
       static constexpr std::uintmax_t MAX_RESPONSE_SIZE = 4 * 1024 * 1024;  // 4 MB
 
-      static std::atomic<std::shared_ptr<const LogCacheSnapshot>> log_cache;
+      static sunshine::atomic_shared_ptr_t<const LogCacheSnapshot> log_cache;
 
       const auto file_generation = logging::file_generation.load();
       // Check file status
