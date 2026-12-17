@@ -229,7 +229,7 @@ namespace client_interface {
     const auto path = play_facts_path();
     const auto size = std::filesystem::file_size(path, error);
     if (error) return {};
-    const auto written = std::filesystem::last_write_time(path, error).time_since_epoch().count();
+    const auto written = static_cast<std::int64_t>(std::filesystem::last_write_time(path, error).time_since_epoch().count());
     if (error) return {};
     return std::to_string(size) + ':' + std::to_string(written);
   }

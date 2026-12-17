@@ -162,7 +162,7 @@ namespace confighttp::diagnostics {
         response->write(web::StatusCode::internal_server_error, "Failed to read log file");
         return;
       }
-      auto current_mtime_ns = current_mtime.time_since_epoch().count();
+      auto current_mtime_ns = static_cast<std::int64_t>(current_mtime.time_since_epoch().count());
 
       // Refresh cache if file changed
       auto snapshot = log_cache.load();

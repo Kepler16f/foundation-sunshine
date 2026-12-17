@@ -309,7 +309,7 @@ jobs:
           CCACHE_DEPEND: '1'
         run: |
           set -euo pipefail
-          ninja -C build
+          ninja -C build -k 0
           ccache --show-stats
 
       - name: Verify PE architecture and imports

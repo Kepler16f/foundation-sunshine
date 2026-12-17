@@ -297,7 +297,7 @@ namespace sparxie {
       }
       const auto size = fs::file_size(file, ec);
       if (ec) return {};
-      const auto stamp = fs::last_write_time(file, ec).time_since_epoch().count();
+      const auto stamp = static_cast<std::int64_t>(fs::last_write_time(file, ec).time_since_epoch().count());
       if (ec) return {};
       std::ifstream in(file, std::ios::binary);
       if (!in) return {};
