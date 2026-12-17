@@ -69,6 +69,12 @@ jobs:
         with:
           arch: arm64
 
+      - name: Patch Panel for Windows ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/ci/patch-panel-arm64.mjs src_assets/common/sunshine-control-panel/src-tauri/src/crash/win.rs
+
       - name: Inject ARM64 version into Panel manifests
         shell: bash
         working-directory: src_assets/common/sunshine-control-panel
@@ -227,7 +233,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}\.ccache
           key: ccache-win-arm64-${{ github.sha }}
@@ -356,6 +362,14 @@ jobs:
           # Remove placeholder GUI files before uploading core staging
           rm -f staging/assets/gui/sunshine-gui.exe staging/assets/gui/alkaidlab-plugin-stylus.dll
           ls -la staging
+
+      - name: Save ccache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}\.ccache
+          key: ccache-win-arm64-${{ github.run_id }}
 
       - name: Upload core staging artifact
         uses: actions/upload-artifact@v4
