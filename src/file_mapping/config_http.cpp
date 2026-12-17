@@ -60,7 +60,7 @@ namespace file_mapping::config_http {
       {
         std::scoped_lock transaction_lock { file_mapping_store_transaction_mutex };
         auto previous_mappings = file_mapping_store::global().snapshot();
-        result = file_mapping_store::global().add_quick_share(input["path"].get<std::string>());
+        result = file_mapping_store::global().add_quick_share(file_mapping::path_from_utf8(input["path"].get<std::string>()));
         if (!result.ok) {
           write_json_error(std::move(response), web::StatusCode::bad_request, result.error);
           return;

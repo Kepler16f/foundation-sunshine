@@ -485,6 +485,35 @@ namespace platf {
     return WTSQueryUserToken(selection.session_id, &token) != FALSE;
   }
 
+  /**
+   * @brief Decode an environment variable name or value into UTF-16 without logging on ACP strings.
+   * @details Entries added by Sunshine are UTF-8, while entries inherited from boost::this_process::environment()
+   *          originate from GetEnvironmentStringsA() in CP_ACP. Trying strict UTF-8 first and falling back to
+   *          CP_ACP preserves non-ASCII paths in both representations.
+   */
+  std::wstring
+  wide_from_env_text(const std::string &text) {
+    if (text.empty()) {
+      return {};
+    }
+
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    UINT code_page = CP_UTF8;
+    DWORD flags = MB_ERR_INVALID_CHARS;
+    if (size <= 0) {
+      code_page = CP_ACP;
+      flags = 0;
+      size = MultiByteToWideChar(code_page, flags, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    }
+    if (size <= 0) {
+      return {};
+    }
+
+    std::wstring output(static_cast<std::size_t>(size), L'\0');
+    MultiByteToWideChar(code_page, flags, text.data(), static_cast<int>(text.size()), output.data(), size);
+    return output;
+  }
+
   bool
   merge_user_environment_block(bp::environment &env, HANDLE shell_token) {
     // Get the target user's environment block
@@ -510,7 +539,7 @@ namespace platf {
 
       // For the PATH variable, we will merge the values together
       if (boost::iequals(env_name, "PATH")) {
-        env[env_name] = env_val + ";" + env[env_name].to_string();
+        env[env_name] = env_val + ";" + to_utf8(wide_from_env_text(env[env_name].to_string()));
       }
       else {
         // Other variables will be superseded by those in the user's environment block
@@ -667,25 +696,24 @@ namespace platf {
 
   std::wstring
   create_environment_block(bp::environment &env) {
+    std::vector<std::pair<std::wstring, std::wstring>> entries;
     int size = 0;
     for (const auto &entry : env) {
-      auto name = entry.get_name();
-      auto value = entry.to_string();
-      size += from_utf8(name).length() + 1 /* L'=' */ + from_utf8(value).length() + 1 /* L'\0' */;
+      auto name = wide_from_env_text(entry.get_name());
+      auto value = wide_from_env_text(entry.to_string());
+      size += static_cast<int>(name.length() + 1 /* L'=' */ + value.length() + 1 /* L'\0' */);
+      entries.emplace_back(std::move(name), std::move(value));
     }
 
     size += 1 /* L'\0' */;
 
     std::vector<wchar_t> env_block(size);
     int offset = 0;
-    for (const auto &entry : env) {
-      auto name = entry.get_name();
-      auto value = entry.to_string();
-
+    for (const auto &[name, value] : entries) {
       // Construct the NAME=VAL\0 string
-      append_string_to_environment_block(env_block.data(), offset, from_utf8(name));
+      append_string_to_environment_block(env_block.data(), offset, name);
       env_block[offset++] = L'=';
-      append_string_to_environment_block(env_block.data(), offset, from_utf8(value));
+      append_string_to_environment_block(env_block.data(), offset, value);
       env_block[offset++] = L'\0';
     }
 
@@ -983,7 +1011,7 @@ namespace platf {
           bool found = false;
           for (const auto &entry : env) {
             if (boost::iequals(entry.get_name(), var_name)) {
-              result += entry.to_string();
+              result += to_utf8(wide_from_env_text(entry.to_string()));
               found = true;
               break;
             }

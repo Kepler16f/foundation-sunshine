@@ -188,7 +188,7 @@ namespace file_mapping_config {
       else {
         mapping.name = mapping.id;
       }
-      mapping.local_root = item["path"].get<std::string>();
+      mapping.local_root = file_mapping::path_from_utf8(item["path"].get<std::string>());
       if (item.contains("root_id") && item["root_id"].is_string()) mapping.root_id = item["root_id"].get<std::string>();
       auto mode = parse_mode(item, prefix, result.warnings);
       if (!mode) {

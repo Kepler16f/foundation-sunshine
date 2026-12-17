@@ -16,6 +16,7 @@
 #include "bitrate.h"
 #include "src/ai/proxy.h"
 #include "src/config.h"
+#include "src/file_handler.h"
 #include "src/log_text.h"
 #include "src/logging.h"
 
@@ -162,10 +163,10 @@ namespace abr {
     // Search paths: config dir first (user override), then assets dir (bundled default)
     std::vector<std::filesystem::path> search_paths;
     try {
-      search_paths.push_back(std::filesystem::path(config::sunshine.config_file).parent_path() / "abr_prompt.md");
+      search_paths.push_back(file_handler::path_from_utf8(config::sunshine.config_file).parent_path() / "abr_prompt.md");
     }
     catch (...) {}
-    search_paths.push_back(std::filesystem::path(SUNSHINE_ASSETS_DIR) / "abr_prompt.md");
+    search_paths.push_back(file_handler::path_from_utf8(SUNSHINE_ASSETS_DIR) / "abr_prompt.md");
 
     for (const auto &path : search_paths) {
       try {
@@ -367,7 +368,7 @@ namespace abr {
     if (loaded) return cached;
 
     try {
-      auto config_dir = std::filesystem::path(config::sunshine.config_file).parent_path();
+      auto config_dir = file_handler::path_from_utf8(config::sunshine.config_file).parent_path();
       auto path = config_dir / "ai_config.json";
       std::ifstream file(path);
       if (file.is_open()) {

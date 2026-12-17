@@ -220,7 +220,7 @@ namespace file_mapping::operations {
 
         std::error_code entry_ec;
         const auto kind = file_kind(entry, entry_ec);
-        const auto name = entry.path().filename().generic_string();
+        const auto name = file_mapping::path_to_generic_utf8(entry.path().filename());
         nlohmann::json item {
           { "name", name },
           { "kind", kind }

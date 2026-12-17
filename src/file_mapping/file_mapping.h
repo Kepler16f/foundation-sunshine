@@ -12,6 +12,27 @@
 #include <vector>
 
 namespace file_mapping {
+  /**
+   * @brief Build a filesystem path from UTF-8 bytes without using the C locale.
+   */
+  inline std::filesystem::path
+  path_from_utf8(std::string_view utf8) {
+    if (utf8.empty()) {
+      return {};
+    }
+    const auto *begin = reinterpret_cast<const char8_t *>(utf8.data());
+    return std::filesystem::path(std::u8string(begin, utf8.size()));
+  }
+
+  /**
+   * @brief Serialize a filesystem path using generic separators as UTF-8 bytes.
+   */
+  inline std::string
+  path_to_generic_utf8(const std::filesystem::path &path) {
+    const auto u8 = path.generic_u8string();
+    return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
+  }
+
   enum class access_mode_e {
     read,
     readwrite

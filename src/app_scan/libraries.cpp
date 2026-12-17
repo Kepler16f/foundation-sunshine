@@ -485,7 +485,7 @@ namespace app_scan {
         game.sources = { "ubisoft" };
         game.id = id;
         game.install_dir = *path;
-        game.name = name && !name->empty() ? *name : from_utf8(*path).filename().string();
+        game.name = name && !name->empty() ? *name : to_utf8(from_utf8(*path).filename());
         game.launch = "uplay://launch/" + id + "/0";
         if (context.local_app_data) {
           if (auto image = first_image(*context.local_app_data / "Ubisoft Game Launcher" / "cache" / "assets" / id)) game.cover_hint = *image;

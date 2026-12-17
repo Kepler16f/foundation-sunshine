@@ -14,6 +14,7 @@
 #include <optional>
 #include <thread>
 #include <utility>
+#include <vector>
 
 // lib includes
 #include <rs.h>
@@ -61,6 +62,7 @@
     #define WIN32_LEAN_AND_MEAN
   #endif
   #include <windows.h>
+  #include <shellapi.h>
   #include "../tools/sunshinesvc_state.h"
 
 namespace {
@@ -343,6 +345,28 @@ private:
 
 int
 main(int argc, char *argv[]) {
+#ifdef _WIN32
+  std::vector<std::string> utf8_args;
+  std::vector<char *> utf8_argv;
+  {
+    int wide_argc = 0;
+    if (LPWSTR *wide_argv = CommandLineToArgvW(GetCommandLineW(), &wide_argc)) {
+      utf8_args.reserve(static_cast<std::size_t>(wide_argc));
+      utf8_argv.reserve(static_cast<std::size_t>(wide_argc) + 1);
+      for (int i = 0; i < wide_argc; ++i) {
+        utf8_args.emplace_back(platf::to_utf8(std::wstring(wide_argv[i])));
+      }
+      LocalFree(wide_argv);
+      for (auto &arg : utf8_args) {
+        utf8_argv.push_back(arg.data());
+      }
+      utf8_argv.push_back(nullptr);
+      argc = wide_argc;
+      argv = utf8_argv.data();
+    }
+  }
+#endif
+
   lifetime::argv = argv;
 
 #ifdef _WIN32

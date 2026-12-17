@@ -57,7 +57,7 @@ namespace file_mapping_store {
 
     std::string
     short_hash(const fs::path &path) {
-      const auto value = std::hash<std::string> {}(path.generic_string());
+      const auto value = std::hash<std::string> {}(file_mapping::path_to_generic_utf8(path));
       std::ostringstream out;
       out << std::hex << (value & 0xffffff);
       return out.str();
@@ -182,7 +182,7 @@ namespace file_mapping_store {
     }
 
     mapping.id = make_unique_id_locked(canonical);
-    mapping.name = canonical.filename().empty() ? mapping.id : canonical.filename().generic_string();
+    mapping.name = canonical.filename().empty() ? mapping.id : file_mapping::path_to_generic_utf8(canonical.filename());
     mapping.mode = file_mapping::access_mode_e::read;
     mapping.allow_delete = false;
     mapping.allow_execute = false;
@@ -297,7 +297,7 @@ namespace file_mapping_store {
 
   std::string
   store_t::make_unique_id_locked(const fs::path &path) const {
-    const auto prefix = sanitize_id_prefix(path.filename().generic_string());
+    const auto prefix = sanitize_id_prefix(file_mapping::path_to_generic_utf8(path.filename()));
     auto id = prefix + "-" + short_hash(path);
     for (int suffix = 2; contains_id(mappings_, id); ++suffix) {
       id = prefix + "-" + short_hash(path) + "-" + std::to_string(suffix);
@@ -316,7 +316,7 @@ namespace file_mapping_store {
     return {
       { "id", mapping.id },
       { "name", mapping.name },
-      { "path", mapping.local_root.generic_string() },
+      { "path", file_mapping::path_to_generic_utf8(mapping.local_root) },
       { "root_id", mapping.root_id },
       { "mode", mapping.mode == file_mapping::access_mode_e::read ? "read" : "readwrite" },
       { "allow_delete", mapping.allow_delete },

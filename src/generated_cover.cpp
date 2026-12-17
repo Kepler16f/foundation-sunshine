@@ -92,6 +92,12 @@ namespace generated_cover {
       return std::filesystem::path(std::u8string(text.begin(), text.end()));
     }
 
+    std::string
+    to_utf8(const std::filesystem::path &path) {
+      const auto u8 = path.u8string();
+      return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
+    }
+
     bool
     regular_file(const std::filesystem::path &path) {
       std::error_code error;
@@ -210,11 +216,12 @@ namespace generated_cover {
         // a command that opens an address (steam://..., shell:..., start xbox:) has no program of its own; an address among the arguments of a program (steam.exe steam://...) does not matter
         const auto argument = first_command_argument(command);
         if (argument.empty()) continue;
-        const auto lower_program = lower(std::filesystem::path(argument).string());
+        std::filesystem::path argument_path(argument);
+        const auto lower_program = lower(to_utf8(argument_path));
         if (lower_program.find("://") != std::string::npos || lower_program.starts_with("shell:") || lower(command).find("start xbox:") != std::string::npos) continue;
-        if (!usable(std::filesystem::path(argument).filename().string())) continue;
+        if (!usable(to_utf8(argument_path.filename()))) continue;
 
-        std::filesystem::path candidate(argument);
+        std::filesystem::path candidate = std::move(argument_path);
         if (!candidate.is_absolute() && !app.working_dir.empty()) candidate = std::filesystem::path(wide_from_utf8(app.working_dir)) / candidate;
         if (!candidate.is_absolute()) {
           wchar_t resolved[MAX_PATH] {};
@@ -223,7 +230,7 @@ namespace generated_cover {
         }
         std::error_code error;
         candidate = std::filesystem::weakly_canonical(candidate, error);
-        if (!error && usable(candidate.filename().string()) && std::filesystem::is_regular_file(candidate, error)) return candidate;
+        if (!error && usable(to_utf8(candidate.filename())) && std::filesystem::is_regular_file(candidate, error)) return candidate;
       }
       if (desktop) {
         wchar_t windows[MAX_PATH] {};
@@ -1119,7 +1126,8 @@ namespace generated_cover {
       std::filesystem::create_directories(path.parent_path(), error);
       // two requests that draw the same cover at the same time must not share a temporary file
       static std::atomic<std::uint64_t> sequence { 0 };
-      const auto temporary = path.string() + ".tmp-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(sequence.fetch_add(1));
+      std::filesystem::path temporary = path;
+      temporary += ".tmp-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(sequence.fetch_add(1));
       bool written = false;
       {
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
@@ -1177,7 +1185,7 @@ namespace generated_cover {
       // only the icon style looks at the program (its icon): the other styles do not stat anything
       const auto executable = requested_style == style_e::icon ? resolve_executable(app) : std::nullopt;
       const auto key_of = [&](style_e style, const std::optional<std::filesystem::path> &program) {
-        return cache_hash(style_name(style), orientation, app.name, program ? program->string() : std::string {}, program ? file_mtime(*program) : 0);
+        return cache_hash(style_name(style), orientation, app.name, program ? to_utf8(*program) : std::string {}, program ? file_mtime(*program) : 0);
       };
       const auto directory = appdata / "covers";
       const auto cached = [&](const std::string &name) -> std::optional<asset_t> {
@@ -1453,7 +1461,7 @@ namespace generated_cover {
     // The key that names the cached file of a cover (what render() looks at), worked out without drawing: only the icon style looks at the program.
     std::string
     cover_key(const app_t &app, style_e style, orientation_e orientation, const std::optional<std::filesystem::path> &program) {
-      return cache_hash(style_name(style), orientation, app.name, program ? program->string() : std::string {}, program ? file_mtime(*program) : 0);
+      return cache_hash(style_name(style), orientation, app.name, program ? to_utf8(*program) : std::string {}, program ? file_mtime(*program) : 0);
     }
   }  // namespace
 #endif

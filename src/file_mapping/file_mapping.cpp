@@ -43,7 +43,7 @@ namespace file_mapping {
     bool
     equal_path_component(const fs::path &left, const fs::path &right) {
 #ifdef _WIN32
-      return ascii_lower(left.generic_string()) == ascii_lower(right.generic_string());
+      return ascii_lower(path_to_generic_utf8(left)) == ascii_lower(path_to_generic_utf8(right));
 #else
       return left == right;
 #endif
@@ -101,7 +101,7 @@ namespace file_mapping {
         if (segment.empty()) {
           continue;
         }
-        out /= std::string { segment };
+        out /= path_from_utf8(segment);
       }
       return out;
     }
