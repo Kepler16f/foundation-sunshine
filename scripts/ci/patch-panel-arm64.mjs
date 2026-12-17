@@ -1,14 +1,23 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 
-const target = process.argv[2];
-if (!target) {
-  console.error('Usage: node patch-panel-arm64.mjs <path-to-crash-win.rs>');
+const targetArg = process.argv[2];
+const usbipManifestArg = process.argv[3];
+if (!targetArg) {
+  console.error('Usage: node patch-panel-arm64.mjs <panel-root-or-crash-win.rs> [usbip-payload-arm64.json]');
   process.exit(2);
 }
 
-let src = fs.readFileSync(target, 'utf8').replace(/\r\n/g, '\n');
+const isSingleCrashFile = targetArg.endsWith('win.rs') && fs.statSync(targetArg).isFile();
+const panelRoot = isSingleCrashFile
+  ? path.resolve(targetArg, '..', '..', '..', '..')
+  : path.resolve(targetArg);
 
-const oldUnwind = `/// Frames of a context from the unwind data of the images; stops at a stack it cannot read.
+function patchCrashWinRs(crashWinPath) {
+  let src = fs.readFileSync(crashWinPath, 'utf8').replace(/\r\n/g, '\n');
+
+  const oldUnwind = `/// Frames of a context from the unwind data of the images; stops at a stack it cannot read.
 fn unwind(mut ctx: CONTEXT, frames: &mut [Frame; FRAME_CAP]) -> usize {
     let mut n = 0;
     while n < FRAME_CAP {
@@ -40,7 +49,7 @@ fn unwind(mut ctx: CONTEXT, frames: &mut [Frame; FRAME_CAP]) -> usize {
     n
 }`;
 
-const newUnwind = `#[cfg(target_arch = "aarch64")]
+  const newUnwind = `#[cfg(target_arch = "aarch64")]
 #[inline]
 fn context_pc(ctx: &CONTEXT) -> u64 {
     ctx.Pc
@@ -113,24 +122,134 @@ fn unwind(mut ctx: CONTEXT, frames: &mut [Frame; FRAME_CAP]) -> usize {
     n
 }`;
 
-if (!src.includes(oldUnwind)) {
-  throw new Error('Expected unwind() block not found in crash/win.rs');
-}
-src = src.replace(oldUnwind, newUnwind);
+  if (!src.includes('fn context_pc(')) {
+    if (!src.includes(oldUnwind)) {
+      throw new Error('Expected unwind() block not found in crash/win.rs');
+    }
+    src = src.replace(oldUnwind, newUnwind);
 
-const oldMeta = 'write_meta(stem.as_str(), kind, code, &[resolve(request.ctx.Rip)]);';
-const newMeta = 'write_meta(stem.as_str(), kind, code, &[resolve(context_pc(&request.ctx))]);';
-if (!src.includes(oldMeta)) {
-  throw new Error('Expected write_meta() line not found');
-}
-src = src.replace(oldMeta, newMeta);
+    const oldMeta = 'write_meta(stem.as_str(), kind, code, &[resolve(request.ctx.Rip)]);';
+    const newMeta = 'write_meta(stem.as_str(), kind, code, &[resolve(context_pc(&request.ctx))]);';
+    if (!src.includes(oldMeta)) {
+      throw new Error('Expected write_meta() line not found');
+    }
+    src = src.replace(oldMeta, newMeta);
 
-const oldAddr = 'request.rec.ExceptionAddress = request.ctx.Rip as *mut core::ffi::c_void;';
-const newAddr = 'request.rec.ExceptionAddress = context_pc(&request.ctx) as *mut core::ffi::c_void;';
-if (!src.includes(oldAddr)) {
-  throw new Error('Expected ExceptionAddress line not found');
-}
-src = src.replace(oldAddr, newAddr);
+    const oldAddr = 'request.rec.ExceptionAddress = request.ctx.Rip as *mut core::ffi::c_void;';
+    const newAddr = 'request.rec.ExceptionAddress = context_pc(&request.ctx) as *mut core::ffi::c_void;';
+    if (!src.includes(oldAddr)) {
+      throw new Error('Expected ExceptionAddress line not found');
+    }
+    src = src.replace(oldAddr, newAddr);
 
-fs.writeFileSync(target, src, 'utf8');
-console.log(`Patched ${target} for ARM64 successfully`);
+    fs.writeFileSync(crashWinPath, src, 'utf8');
+    console.log(`Patched ${crashWinPath} for ARM64 successfully`);
+  }
+}
+
+function patchUsbipCompatibility(panelDir, manifestPath) {
+  const compatPath = path.join(panelDir, 'src-tauri', 'component-compatibility.json');
+  const manifestBytes = fs.readFileSync(manifestPath);
+  const manifest = JSON.parse(manifestBytes.toString('utf8'));
+  const slimPayloadSha256 = crypto.createHash('sha256').update(manifestBytes).digest('hex');
+
+  const compat = JSON.parse(fs.readFileSync(compatPath, 'utf8'));
+  compat.usbip.installer_url = `https://github.com/vadimgrn/usbip-win2/releases/download/v.${manifest.version}/USBip-${manifest.version}-arm64.exe`;
+  compat.usbip.installer_sha256 = manifest.installer_sha256;
+  compat.usbip.tool_sha256 = manifest.files['usbip.exe'].sha256;
+  compat.usbip.driver_sha256 = manifest.files['driver/usbip2_ude.sys'].sha256;
+  compat.usbip.slim_payload_sha256 = slimPayloadSha256;
+
+  fs.writeFileSync(compatPath, JSON.stringify(compat, null, 2) + '\n', 'utf8');
+  console.log(`Patched ${compatPath} for ARM64 USB/IP (slim_payload_sha256=${slimPayloadSha256})`);
+
+  const managerPath = path.join(panelDir, 'src-tauri', 'src', 'usbip', 'manager.rs');
+  if (fs.existsSync(managerPath)) {
+    let mgr = fs.readFileSync(managerPath, 'utf8');
+    if (mgr.includes('USBip-{PINNED_VERSION}-x64.exe')) {
+      mgr = mgr.replaceAll('USBip-{PINNED_VERSION}-x64.exe', 'USBip-{PINNED_VERSION}-arm64.exe');
+      fs.writeFileSync(managerPath, mgr, 'utf8');
+      console.log(`Patched ${managerPath} for ARM64 USB/IP installer name`);
+    }
+  }
+}
+
+function patchVbCable(panelDir) {
+  const vbRsPath = path.join(panelDir, 'src-tauri', 'src', 'vb_cable.rs');
+  if (fs.existsSync(vbRsPath)) {
+    let rs = fs.readFileSync(vbRsPath, 'utf8').replace(/\r\n/g, '\n');
+    const replacements = [
+      [
+        'const ARCHIVE_NAME: &str = "VBCABLE_Driver_Pack43.zip";',
+        'const ARCHIVE_NAME: &str = "VBCABLE_Driver_Pack46.zip";',
+      ],
+      [
+        'const ARCHIVE_URL: &str = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip";',
+        'const ARCHIVE_URL: &str = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip";',
+      ],
+      [
+        'const ARCHIVE_SHA256: &str = "66fd0a4d9f4896ff41632b7e3d53892c085c4561f53e8ae8d0f0bc10eedd1cdd";',
+        'const ARCHIVE_SHA256: &str = "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90";',
+      ],
+      [
+        'fn pack43_supports_native_machine(machine: u16) -> bool {\n    machine == 0x8664 // IMAGE_FILE_MACHINE_AMD64\n}',
+        'fn pack43_supports_native_machine(machine: u16) -> bool {\n    machine == 0x8664 || machine == 0xaa64 // IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64\n}',
+      ],
+    ];
+    for (const [from, to] of replacements) {
+      if (!rs.includes(from)) {
+        throw new Error(`Expected VB-Cable pattern not found in ${vbRsPath}: ${from}`);
+      }
+      rs = rs.replace(from, to);
+    }
+    fs.writeFileSync(vbRsPath, rs, 'utf8');
+    console.log(`Patched ${vbRsPath} for VB-Cable Pack46 ARM64`);
+  }
+
+  const vbBatPath = path.join(panelDir, 'src-tauri', 'resources', 'vb-cable', 'install-vsink.bat');
+  if (fs.existsSync(vbBatPath)) {
+    let bat = fs.readFileSync(vbBatPath, 'utf8');
+    const batReplacements = [
+      [
+        '-and $nativeMachine -eq 0x8664)',
+        '-and ($nativeMachine -eq 0x8664 -or $nativeMachine -eq 0xAA64))',
+      ],
+      ['set "installer=VBCABLE_Driver_Pack43.zip"', 'set "installer=VBCABLE_Driver_Pack46.zip"'],
+      [
+        'set "download_url=https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip"',
+        'set "download_url=https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"',
+      ],
+      [
+        'set "installer_sha256=66FD0A4D9F4896FF41632B7E3D53892C085C4561F53E8AE8D0F0BC10EEDD1CDD"',
+        'set "installer_sha256=BC44E8974191A5A2427D6C979E2DAB08DBB09925F3F435DFA2F0BA3E45B6EB90"',
+      ],
+    ];
+    for (const [from, to] of batReplacements) {
+      if (!bat.includes(from)) {
+        throw new Error(`Expected pattern not found in ${vbBatPath}: ${from}`);
+      }
+      bat = bat.replace(from, to);
+    }
+    fs.writeFileSync(vbBatPath, bat, 'utf8');
+    console.log(`Patched ${vbBatPath} for VB-Cable Pack46 ARM64`);
+  }
+
+  const vbPs1Path = path.join(panelDir, 'src-tauri', 'resources', 'vb-cable', 'uninstall-vsink.ps1');
+  if (fs.existsSync(vbPs1Path)) {
+    let ps1 = fs.readFileSync(vbPs1Path, 'utf8');
+    const from = "^vbaudio_cable(?:64)?_(?:win[0-9]+|vista|xp|2003)\\.sys$";
+    const to = "^vbaudio_cable(?:64(?:arm)?)?_(?:win[0-9]+|vista|xp|2003)\\.sys$";
+    if (!ps1.includes(from)) {
+      throw new Error(`Expected driver regex not found in ${vbPs1Path}`);
+    }
+    ps1 = ps1.replace(from, to);
+    fs.writeFileSync(vbPs1Path, ps1, 'utf8');
+    console.log(`Patched ${vbPs1Path} for VB-Cable ARM64 driver filename`);
+  }
+}
+
+patchCrashWinRs(path.join(panelRoot, 'src-tauri', 'src', 'crash', 'win.rs'));
+if (usbipManifestArg) {
+  patchUsbipCompatibility(panelRoot, path.resolve(usbipManifestArg));
+}
+patchVbCable(panelRoot);

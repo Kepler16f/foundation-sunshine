@@ -126,7 +126,7 @@ function Remove-VbCableOrphanService([object[]]$InstalledPackages, [scriptblock]
   $isDriverStore = $parent.StartsWith($store + '\', [StringComparison]::OrdinalIgnoreCase) -and
     [IO.Path]::GetFileName($parent) -match '^vbmmecable(?:64)?_[a-z0-9]+\.inf_'
   if ((-not $parent.Equals($drivers, [StringComparison]::OrdinalIgnoreCase) -and -not $isDriverStore) -or
-      [IO.Path]::GetFileName($image) -notmatch '^vbaudio_cable(?:64)?_(?:win[0-9]+|vista|xp|2003)\.sys$') {
+      [IO.Path]::GetFileName($image) -notmatch '^vbaudio_cable(?:64(?:arm)?)?_(?:win[0-9]+|vista|xp|2003)\.sys$') {
     throw 'The residual service does not point to a recognised VB-Cable driver.'
   }
   if (@(& $ReadReferences).Count) { throw 'A device still references the VB-Cable driver service.' }

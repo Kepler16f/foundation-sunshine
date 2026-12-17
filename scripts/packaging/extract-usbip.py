@@ -22,7 +22,24 @@ import zipfile
 INNOUNP_URL = ('https://github.com/jrathlev/InnoUnpacker-Windows-GUI/'
                'releases/download/ui_2_2_14/innounp-2.zip')
 INNOUNP_SHA256 = '078ddb005aa17e669f0b5545980bff92200f7401418174172dca0d75f9e5d8f0'
-REDIST_SHA256 = '843068991daaa1f73ad9f6239bce4d0f6a07a51f18c37ea2a867e9beca71295c'
+ARCH_CONFIG = {
+    'x64': {
+        'manifest': 'usbip-payload.json',
+        'redist_name': 'vc_redist.x64.exe',
+        'redist_sha256': '843068991daaa1f73ad9f6239bce4d0f6a07a51f18c37ea2a867e9beca71295c',
+        'cab_offset': 630000,
+        'cab_size': 18091661,
+        'cab_member': 'a4',
+    },
+    'arm64': {
+        'manifest': 'usbip-payload-arm64.json',
+        'redist_name': 'vc_redist.arm64.exe',
+        'redist_sha256': 'b70ef586669a620a0a30a1156969c05c6a3831dc8f8bc992da75779d2a92f944',
+        'cab_offset': 684112,
+        'cab_size': 11176508,
+        'cab_member': 'a1',
+    },
+}
 
 
 def checked(path, digest):
@@ -51,9 +68,10 @@ def verify_payload(root, manifest):
         raise ValueError('Unexpected payload files: ' + ', '.join(sorted(actual - allowed)))
 
 
-def extract(installer, output, scratch, wine=None):
+def extract(installer, output, scratch, wine=None, arch='x64'):
+    cfg = ARCH_CONFIG[arch]
     here = Path(__file__).resolve().parent
-    manifest_path = here / 'usbip-payload.json'
+    manifest_path = here / cfg['manifest']
     manifest = json.loads(manifest_path.read_text())
     checked(installer, manifest['installer_sha256'])
     archive = download(INNOUNP_URL, scratch / 'innounp.zip', INNOUNP_SHA256)
@@ -72,24 +90,25 @@ def extract(installer, output, scratch, wine=None):
     else:
         run(unpacker, '-x', '-y', '-d' + str(source), installer)
     # All six files in the upstream driver package are preserved byte-for-byte.
-    members = {p.name for p in (source / '{tmp}').iterdir() if p.name != 'vc_redist.x64.exe'}
+    members = {p.name for p in (source / '{tmp}').iterdir() if p.name != cfg['redist_name']}
     if members != {Path(k).name for k in manifest['files'] if k.startswith('driver/')}:
         raise ValueError('The upstream driver package has changed')
-    redist = checked(source / '{tmp}' / 'vc_redist.x64.exe', REDIST_SHA256)
+    redist = checked(source / '{tmp}' / cfg['redist_name'], cfg['redist_sha256'])
     attached = scratch / 'attached.cab'
-    # Fixed offsets in the hash-verified upstream vc_redist.x64.exe (14.51).
-    attached.write_bytes(redist.read_bytes()[630000:630000 + 18091661])
+    # Fixed offsets in the hash-verified upstream vc_redist (14.51).
+    attached.write_bytes(redist.read_bytes()[cfg['cab_offset']:cfg['cab_offset'] + cfg['cab_size']])
     minimum = scratch / 'minimum'
     runtime = scratch / 'runtime'
     minimum.mkdir()
     runtime.mkdir()
+    cab_member = cfg['cab_member']
     if os.name == 'nt':
         expand = Path(os.environ['SystemRoot']) / 'System32' / 'expand.exe'
-        run(expand, '-F:a4', attached, minimum)
-        run(expand, '-F:*', minimum / 'a4', runtime)
+        run(expand, '-F:' + cab_member, attached, minimum)
+        run(expand, '-F:*', minimum / cab_member, runtime)
     else:
-        run('7z', 'x', '-y', attached, '-o' + str(minimum), 'a4')
-        run('7z', 'x', '-y', minimum / 'a4', '-o' + str(runtime))
+        run('7z', 'x', '-y', attached, '-o' + str(minimum), cab_member)
+        run('7z', 'x', '-y', minimum / cab_member, '-o' + str(runtime))
     output.mkdir(parents=True, exist_ok=True)
     for name, record in manifest['files'].items():
         origin = record['source']
@@ -115,10 +134,11 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--scratch', type=Path, required=True)
     parser.add_argument('--wine', help='Disposable Linux extraction only; signatures require Windows')
+    parser.add_argument('--arch', choices=sorted(ARCH_CONFIG), default='x64')
     args = parser.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='usbip-', dir=args.scratch) as temp:
-        extract(args.installer.resolve(), args.output.resolve(), Path(temp), args.wine)
+        extract(args.installer.resolve(), args.output.resolve(), Path(temp), args.wine, args.arch)
 
 
 if __name__ == '__main__':

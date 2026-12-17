@@ -2,7 +2,10 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:UsbipUninstallBases = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
-$script:UsbipSourceHash = '38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a'
+$script:UsbipSourceHashes = @(
+  '38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a',
+  'cab7ff97f79275eeb5c5b8bb2eb3111ff6b6c4eead07d9bec9be5bd1e3a35800'
+)
 # What the earlier release installer asked the upstream setup for: a silent run with every default component.
 $script:UsbipDefaultComponents = 'main,client,gui,sdk,pdb'
 # The guard log stamps whole seconds, the file system 100 ns ticks: allow a little slack on both ends of a window.
@@ -150,8 +153,8 @@ function Get-UsbipInventory([string]$Root, [string]$HostRoot) {
   $bundled = Join-Path $HostRoot 'scripts\usbip'
   if (Test-Path -LiteralPath $bundled -ErrorAction Stop) {
     foreach ($file in @(Get-ChildItem -LiteralPath $bundled -Filter 'USBip-*.exe' -File -ErrorAction Stop)) {
-      if ($file.Name -eq 'USBip-0.9.8.1-x64.exe' -and
-          (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -eq $script:UsbipSourceHash) { $legacyPayload = $true }
+      if ($file.Name -in @('USBip-0.9.8.1-x64.exe', 'USBip-0.9.8.1-arm64.exe') -and
+          $script:UsbipSourceHashes -icontains (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash) { $legacyPayload = $true }
     }
   }
   # Only a full upstream install with extras needs the stronger proof; without extras the bundled installer rule stays.
@@ -189,7 +192,7 @@ function Resolve-UsbipOwnership($Inventory, [switch]$ConfirmedReplace) {
   elseif (-not $compatible) { $reason = if ($versions.Count -eq 0) { 'no-registration' } else { 'unsupported-version' } }
   elseif ($null -ne $Inventory.Receipt -and
       (Get-UsbipValue $Inventory.Receipt 'InstallLayout') -eq 'usbip-slim-v1' -and
-      (Get-UsbipValue $Inventory.Receipt 'SourceSHA256') -eq $script:UsbipSourceHash -and
+      $script:UsbipSourceHashes -icontains (Get-UsbipValue $Inventory.Receipt 'SourceSHA256') -and
       (Test-UsbipSameLocation (Get-UsbipValue $Inventory.Receipt 'InstallLocation') $Inventory.Root) -and
       $Inventory.Entries.Count -eq 0) { $owner = 'managed'; $reason = 'slim-receipt' }
   # The earlier release installer ran the upstream setup with default components: GUI, SDK and PDB came with it.

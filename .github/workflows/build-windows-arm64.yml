@@ -9,7 +9,7 @@ on:
       version:
         description: 'Target version string (without leading v)'
         required: false
-        default: '2026.1217.0.arm64'
+        default: '2026.1217.1.arm64'
 
 permissions:
   contents: read
@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TARGET_VERSION: ${{ inputs.version || '2026.1217.0.arm64' }}
-  PANEL_VERSION: '2026.1217.0-arm64'
+  TARGET_VERSION: ${{ inputs.version || '2026.1217.1.arm64' }}
+  PANEL_VERSION: '2026.1217.1-arm64'
 
 jobs:
   build_panel_arm64:
@@ -73,7 +73,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/ci/patch-panel-arm64.mjs src_assets/common/sunshine-control-panel/src-tauri/src/crash/win.rs
+          node scripts/ci/patch-panel-arm64.mjs src_assets/common/sunshine-control-panel scripts/packaging/usbip-payload-arm64.json
 
       - name: Inject ARM64 version into Panel manifests
         shell: bash
@@ -361,6 +361,22 @@ jobs:
           python3 tools/pe_symbols.py --recursive staging || true
           # Remove placeholder GUI files before uploading core staging
           rm -f staging/assets/gui/sunshine-gui.exe staging/assets/gui/alkaidlab-plugin-stylus.dll
+          # Verify ARM64 USB/IP slim payload was extracted and staged
+          python3 - <<'PY'
+          import pathlib, struct, sys
+          for rel in ["staging/scripts/usbip/usbip.exe", "staging/scripts/usbip/devnode.exe", "staging/scripts/usbip/libusbip.dll"]:
+            p = pathlib.Path(rel)
+            if not p.exists():
+              print(f"ERROR: missing staged ARM64 USB/IP file: {rel}", file=sys.stderr)
+              sys.exit(1)
+            data = p.read_bytes()
+            pe = struct.unpack_from("<I", data, 0x3C)[0]
+            machine = struct.unpack_from("<H", data, pe + 4)[0]
+            print(f"{rel}: {len(data)} bytes, PE Machine=0x{machine:04X}")
+            if machine != 0xAA64:
+              print(f"ERROR: {rel} is not ARM64 (0xAA64)!", file=sys.stderr)
+              sys.exit(1)
+          PY
           ls -la staging
 
       - name: Save ccache

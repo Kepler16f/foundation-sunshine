@@ -84,6 +84,15 @@ set(USBIP_VERSION "0.9.8.1" CACHE STRING "usbip-win2 release version (the panel 
 set(USBIP_ASSET_NAME "USBip-0.9.8.1-x64.exe" CACHE STRING "usbip-win2 installer asset name")
 set(USBIP_SHA256 "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a"
     CACHE STRING "SHA256 of the pinned usbip-win2 installer")
+set(_USBIP_DEFAULT_ARCH "x64")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64|AARCH64)$")
+  set(_USBIP_DEFAULT_ARCH "arm64")
+  if(USBIP_ASSET_NAME STREQUAL "USBip-0.9.8.1-x64.exe")
+    set(USBIP_ASSET_NAME "USBip-0.9.8.1-arm64.exe" CACHE STRING "usbip-win2 installer asset name" FORCE)
+    set(USBIP_SHA256 "cab7ff97f79275eeb5c5b8bb2eb3111ff6b6c4eead07d9bec9be5bd1e3a35800"
+        CACHE STRING "SHA256 of the pinned usbip-win2 installer" FORCE)
+  endif()
+endif()
 
 # Repositories
 set(VMOUSE_PUBLIC_REPO "AlkaidLab/zako-vmouse-release" CACHE STRING
@@ -440,6 +449,7 @@ function(_fetch_usbip)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/packaging/extract-usbip.py"
         --installer "${USBIP_INSTALLER}" --output "${USBIP_PAYLOAD_DIR}"
         --scratch "${DRIVER_DEPS_CACHE}/usbip-extract"
+        --arch "${_USBIP_DEFAULT_ARCH}"
       RESULT_VARIABLE _extract_status)
     if(NOT _extract_status EQUAL 0)
       message(FATAL_ERROR "USB/IP extraction or catalog verification failed: ${_extract_status}")

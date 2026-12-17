@@ -25,8 +25,8 @@ if /I "%~1"=="force" (
     goto continue
 )
 
-rem Check if a compatible version of ViGEmBus is already installed (1.17 or later)
-powershell -NoProfile -Command "if (Test-Path ($env:SystemRoot + '\System32\drivers\ViGEmBus.sys')) { if ((Get-Item ($env:SystemRoot + '\System32\drivers\ViGEmBus.sys')).VersionInfo.FileVersion -ge [System.Version]'1.17') { exit 2 } }; exit 1"
+rem Check if a compatible version of ViGEmBus is already installed and bound (1.17 or later)
+powershell -NoProfile -Command "$sys = Join-Path $env:SystemRoot 'System32\drivers\ViGEmBus.sys'; if ((Test-Path -LiteralPath $sys) -and ((Get-Item -LiteralPath $sys).VersionInfo.FileVersion -ge [System.Version]'1.17') -and (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\ViGEmBus')) { $dev = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { @($_.HardwareID) -icontains 'Nefarius\ViGEmBus\Gen1' -and $_.Status -eq 'OK' }); if ($dev.Count -gt 0) { exit 2 } }; exit 1"
 if %ERRORLEVEL% EQU 2 (
     goto skip
 )
@@ -63,5 +63,28 @@ if defined VERIFY_ONLY (
 rem Install Virtual Gamepad
 "%installer%" /passive /norestart
 set "INSTALL_RESULT=%ERRORLEVEL%"
+
+rem If the installer exited 0 because ViGEmBus is already registered in ARP
+rem while the PnP device node or ViGEmBus service is missing, re-bind the
+rem WHQL-signed driver directly with nefconw.exe (supports ARM64 and x64).
+if "%INSTALL_RESULT%"=="0" (
+  powershell -NoProfile -Command ^
+    "$ErrorActionPreference = 'Stop'; $sys = Join-Path $env:SystemRoot 'System32\drivers\ViGEmBus.sys'; " ^
+    "if ((Test-Path -LiteralPath $sys) -and (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\ViGEmBus')) { " ^
+    "  $dev = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { @($_.HardwareID) -icontains 'Nefarius\ViGEmBus\Gen1' -and $_.Status -eq 'OK' }); " ^
+    "  if ($dev.Count -gt 0) { exit 0 } " ^
+    "}; " ^
+    "$arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'ARM64' } else { 'x64' }; " ^
+    "$base = Join-Path $env:ProgramFiles ('Nefarius Software Solutions\ViGEm Bus Driver\' + $arch); " ^
+    "$inf = Join-Path $base 'ViGEmBus.inf'; " ^
+    "if (-not (Test-Path -LiteralPath $inf)) { Write-Error ('Missing ViGEmBus INF: ' + $inf); exit 1 }; " ^
+    "$nefcon = Join-Path $base 'nefconw.exe'; " ^
+    "if (-not (Test-Path -LiteralPath $nefcon)) { $nefcon = Join-Path (Split-Path -Parent $env:installer) '..\..\tools\nefconw.exe' }; " ^
+    "& $nefcon --create-device-node --hardware-id 'Nefarius\ViGEmBus\Gen1' --class-name System --class-guid '4D36E97D-E325-11CE-BFC1-08002BE10318' --no-duplicates | Out-Host; " ^
+    "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; " ^
+    "& $nefcon --install-driver --inf-path $inf | Out-Host; " ^
+    "exit $LASTEXITCODE"
+  set "INSTALL_RESULT=!ERRORLEVEL!"
+)
 
 exit /b %INSTALL_RESULT%

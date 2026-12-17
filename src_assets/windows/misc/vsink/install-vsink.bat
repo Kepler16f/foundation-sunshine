@@ -50,11 +50,11 @@ if not "%VB_CHECK_RC%"=="1" (
     call :pause_if_interactive
     exit /b 1
 )
-:: Pack43's x64 setup cannot install an ARM64 kernel driver. Keep --check
-:: version- and architecture-independent; this guard applies only to installation.
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; try { $source = 'using System; using System.Runtime.InteropServices; public static class VbNativeArchitecture { [DllImport(@DLL@, SetLastError=true)] public static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine); }'.Replace('@DLL@', ([string][char]34 + 'kernel32.dll' + [char]34)); Add-Type -TypeDefinition $source; $processMachine = [uint16]0; $nativeMachine = [uint16]0; if ([VbNativeArchitecture]::IsWow64Process2([Diagnostics.Process]::GetCurrentProcess().Handle, [ref]$processMachine, [ref]$nativeMachine) -and $nativeMachine -eq 0x8664) { exit 0 }; exit 1 } catch { exit 2 }" >nul 2>&1
+:: Pack46 supports both x64 (0x8664) and ARM64 (0xAA64) Windows via WHQL-signed drivers.
+:: Keep --check version- and architecture-independent; this guard applies only to installation.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; try { $source = 'using System; using System.Runtime.InteropServices; public static class VbNativeArchitecture { [DllImport(@DLL@, SetLastError=true)] public static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine); }'.Replace('@DLL@', ([string][char]34 + 'kernel32.dll' + [char]34)); Add-Type -TypeDefinition $source; $processMachine = [uint16]0; $nativeMachine = [uint16]0; if ([VbNativeArchitecture]::IsWow64Process2([Diagnostics.Process]::GetCurrentProcess().Handle, [ref]$processMachine, [ref]$nativeMachine) -and ($nativeMachine -eq 0x8664 -or $nativeMachine -eq 0xAA64)) { exit 0 }; exit 1 } catch { exit 2 }" >nul 2>&1
 if errorlevel 1 (
-    echo ERROR: Pack43 requires x64 Windows, or its architecture could not be checked.
+    echo ERROR: Pack46 requires x64 or ARM64 Windows, or its architecture could not be checked.
     call :pause_if_interactive
     exit /b 1
 )
@@ -66,9 +66,9 @@ if errorlevel 1 (
 )
 
 :: Set variables
-set "installer=VBCABLE_Driver_Pack43.zip"
-set "download_url=https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip"
-set "installer_sha256=66FD0A4D9F4896FF41632B7E3D53892C085C4561F53E8AE8D0F0BC10EEDD1CDD"
+set "installer=VBCABLE_Driver_Pack46.zip"
+set "download_url=https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"
+set "installer_sha256=BC44E8974191A5A2427D6C979E2DAB08DBB09925F3F435DFA2F0BA3E45B6EB90"
 if not defined TEMP if defined TMP set "TEMP=%TMP%"
 if not defined TEMP set "TEMP=%SystemRoot%\Temp"
 if "%COMPONENT_MODE%"=="1" (

@@ -45,7 +45,10 @@
         "USBIP_VERSION": "0.9.8.1",
         "USBIP_ASSET_NAME": "USBip-0.9.8.1-x64.exe"
       },
-      "packaged_at": ["scripts/usbip/USBip-0.9.8.1-x64.exe"]
+      "cmake_alternatives": {
+        "USBIP_ASSET_NAME": ["USBip-0.9.8.1-arm64.exe"]
+      },
+      "packaged_at": ["scripts/usbip/USBip-0.9.8.1-x64.exe", "scripts/usbip/USBip-0.9.8.1-arm64.exe"]
     },
     {
       "id": "nefcon",

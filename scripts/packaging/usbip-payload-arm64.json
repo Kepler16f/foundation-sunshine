@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "version": "0.9.8.1",
+  "layout": "usbip-slim-v1",
+  "installer_sha256": "cab7ff97f79275eeb5c5b8bb2eb3111ff6b6c4eead07d9bec9be5bd1e3a35800",
+  "runtime_version": "14.51.36247",
+  "files": {
+    "devnode.exe": {
+      "sha256": "686f7d053599dbc7e8de0ed2aa215b2218538fadd923a2985ffb72f452f0b8b1",
+      "bytes": 576288,
+      "source": "{app}/devnode.exe"
+    },
+    "libusbip.dll": {
+      "sha256": "593ae7551b53ff34e8eb6fa25cf8e00523606a9f9f8129f83c8eb94195a44f0b",
+      "bytes": 382976,
+      "source": "{app}/libusbip.dll"
+    },
+    "resources.dll": {
+      "sha256": "b9ff5a60212f7bded02a16510eee031c59c312a4a396ac2956478e6a32165928",
+      "bytes": 3584,
+      "source": "{app}/resources.dll"
+    },
+    "usbip.exe": {
+      "sha256": "90663093d9e13795e567536328ec960d2ab5275f6342c5d3342cdf13e397e579",
+      "bytes": 1442440,
+      "source": "{app}/usbip.exe"
+    },
+    "driver/usbip2_filter.cat": {
+      "sha256": "7c7f8d6c10235a9ab907349894297b27ecb32717880390e4f9c2f205a8385117",
+      "bytes": 11985,
+      "source": "{tmp}/usbip2_filter.cat"
+    },
+    "driver/usbip2_filter.inf": {
+      "sha256": "437286c8742e652e414efcef310b866b984dc33d1e94464783f9f9b1dff20c62",
+      "bytes": 2052,
+      "source": "{tmp}/usbip2_filter.inf"
+    },
+    "driver/usbip2_filter.sys": {
+      "sha256": "29734c76f96a33dcfdfbaf633997deb8af98df5b8f5c11195e5ac955f0a97399",
+      "bytes": 63608,
+      "source": "{tmp}/usbip2_filter.sys"
+    },
+    "driver/usbip2_ude.cat": {
+      "sha256": "14c2aa313740e362256d4da721e18751f0ecf0dc19b5c5f3887f084145a6af78",
+      "bytes": 11965,
+      "source": "{tmp}/usbip2_ude.cat"
+    },
+    "driver/usbip2_ude.inf": {
+      "sha256": "04b6ac34874198fc73b6bb11c003fc89f87df9d504f78109eb2b500d05ef09c1",
+      "bytes": 2965,
+      "source": "{tmp}/usbip2_ude.inf"
+    },
+    "driver/usbip2_ude.sys": {
+      "sha256": "38c64546938ea99b6c3ec69f3e5169ad79afc47a59faceb51cfb35d038e249a2",
+      "bytes": 154248,
+      "source": "{tmp}/usbip2_ude.sys"
+    },
+    "msvcp140.dll": {
+      "sha256": "167ceac85c2d726c4cd9e39b8881fafdc6de1520c0e67c4f6b271235f9d2a6c5",
+      "bytes": 1588064,
+      "source": "runtime/msvcp140.dll_arm64"
+    },
+    "msvcp140_atomic_wait.dll": {
+      "sha256": "8e3b63333bbe2deecfd31c5c86608b5bdb7b23dbae13e3d356d2d7f78d7b67d5",
+      "bytes": 89952,
+      "source": "runtime/msvcp140_atomic_wait.dll_arm64"
+    },
+    "vcruntime140.dll": {
+      "sha256": "3c56f4167e2b3d8e6338497731e6aae8cd7ec46bd6789f9423a8d9cf9a630310",
+      "bytes": 246112,
+      "source": "runtime/vcruntime140.dll_arm64"
+    },
+    "vcruntime140_1.dll": {
+      "sha256": "60c70e34e2e156f8bd214b92c2125c252e17d86ac8a25799ea1a4ecabde1d97c",
+      "bytes": 53600,
+      "source": "runtime/vcruntime140_1.dll_arm64"
+    }
+  }
+}

@@ -3,7 +3,10 @@ param([Parameter(Mandatory)][string]$Payload)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $Payload 'payload.json') | ConvertFrom-Json
-$tools = @(Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending)
+$tools = @(Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\arm64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending)
+if ($tools.Count -eq 0) {
+  $tools = @(Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending)
+}
 if ($tools.Count -eq 0) { throw 'Windows SDK signtool is required; package signatures cannot be skipped' }
 $signtool = $tools[0].FullName
 $results = @()

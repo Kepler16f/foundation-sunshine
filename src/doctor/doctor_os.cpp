@@ -340,7 +340,9 @@ namespace doctor::os {
       const auto location = registry_string(HKEY_LOCAL_MACHINE, key, L"InstallLocation");
       std::error_code ec;
       const bool same_root = location && fs::equivalent(root, fs::path(*location), ec) && !ec;
-      result.externally_managed = !same_root || layout != L"usbip-slim-v1" || version != L"0.9.8.1" || source != L"38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a";
+      const bool known_source = source == L"38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a" ||
+                                source == L"cab7ff97f79275eeb5c5b8bb2eb3111ff6b6c4eead07d9bec9be5bd1e3a35800";
+      result.externally_managed = !same_root || layout != L"usbip-slim-v1" || version != L"0.9.8.1" || !known_source;
       for (const auto *member : { L"wusbip.exe", L"include", L"lib" }) {
         const bool present = fs::exists(root / member, ec);
         if (present || ec) result.externally_managed = true;

@@ -245,12 +245,30 @@ function Test-UsbipReady([string]$Root, $Manifest, [switch]$External, [switch]$A
 
 function Test-UsbipExternalReady([string]$Root) {
   try {
-    if ((Get-FileHash -LiteralPath (Join-Path $Root 'usbip.exe') -Algorithm SHA256).Hash -ne '817da219fa153b4b37c3bc1aa8fcc63f33e046188c57cc3dd2c60a6ef0883c56') { return $false }
-    if ((Get-FileHash -LiteralPath (Join-Path $Root 'libusbip.dll') -Algorithm SHA256).Hash -ne 'f123ef5d288b817a890cbe39a3c2d212b3d8b1765c691c8703ccb76c7337986c') { return $false }
-    if ((Get-FileHash -LiteralPath (Join-Path $Root 'resources.dll') -Algorithm SHA256).Hash -ne '4bfc862e5891d9b4c12a8ebd43d3ba871ebf94b65f7a00c22527c905949e0fff') { return $false }
+    $profiles = @(
+      @{
+        usbip = '817da219fa153b4b37c3bc1aa8fcc63f33e046188c57cc3dd2c60a6ef0883c56'
+        libusbip = 'f123ef5d288b817a890cbe39a3c2d212b3d8b1765c691c8703ccb76c7337986c'
+        resources = '4bfc862e5891d9b4c12a8ebd43d3ba871ebf94b65f7a00c22527c905949e0fff'
+        ude = 'abd4fc43dce40e027e4acc884cbfe92433e026206f6565c5ee5284a39441169a'
+        filter = 'b93a5fc3c23d56f9b49634742374e32f269e53f764caa2d5fcb43e3259f7eced'
+      },
+      @{
+        usbip = '90663093d9e13795e567536328ec960d2ab5275f6342c5d3342cdf13e397e579'
+        libusbip = '593ae7551b53ff34e8eb6fa25cf8e00523606a9f9f8129f83c8eb94195a44f0b'
+        resources = 'b9ff5a60212f7bded02a16510eee031c59c312a4a396ac2956478e6a32165928'
+        ude = '38c64546938ea99b6c3ec69f3e5169ad79afc47a59faceb51cfb35d038e249a2'
+        filter = '29734c76f96a33dcfdfbaf633997deb8af98df5b8f5c11195e5ac955f0a97399'
+      }
+    )
+    $actualUsbip = (Get-FileHash -LiteralPath (Join-Path $Root 'usbip.exe') -Algorithm SHA256).Hash
+    $profile = $profiles | Where-Object { $_.usbip -ieq $actualUsbip } | Select-Object -First 1
+    if ($null -eq $profile) { return $false }
+    if ((Get-FileHash -LiteralPath (Join-Path $Root 'libusbip.dll') -Algorithm SHA256).Hash -ine $profile.libusbip) { return $false }
+    if ((Get-FileHash -LiteralPath (Join-Path $Root 'resources.dll') -Algorithm SHA256).Hash -ine $profile.resources) { return $false }
     $manifest = [pscustomobject]@{ files = [pscustomobject]@{
-      'driver/usbip2_ude.sys' = [pscustomobject]@{ sha256 = 'abd4fc43dce40e027e4acc884cbfe92433e026206f6565c5ee5284a39441169a' }
-      'driver/usbip2_filter.sys' = [pscustomobject]@{ sha256 = 'b93a5fc3c23d56f9b49634742374e32f269e53f764caa2d5fcb43e3259f7eced' }
+      'driver/usbip2_ude.sys' = [pscustomobject]@{ sha256 = $profile.ude }
+      'driver/usbip2_filter.sys' = [pscustomobject]@{ sha256 = $profile.filter }
     } }
     return Test-UsbipReady $Root $manifest -External
   } catch { return $false }
@@ -298,8 +316,10 @@ function Install-UsbipPackage([string]$Payload, [string]$Root, [string]$Scripts,
   # The bundled upstream installer was only the proof that an earlier FS install owned the package.
   # After a verified replacement it is a 26 MB leftover of the old layout.
   if ($owner.ownership -eq 'legacy-owned') {
-    $bundled = Join-Path $HostRoot 'scripts\usbip\USBip-0.9.8.1-x64.exe'
-    if (Test-Path -LiteralPath $bundled -PathType Leaf) { Remove-Item -LiteralPath $bundled -Force }
+    foreach ($legacyName in 'USBip-0.9.8.1-x64.exe', 'USBip-0.9.8.1-arm64.exe') {
+      $bundled = Join-Path $HostRoot ("scripts\usbip\" + $legacyName)
+      if (Test-Path -LiteralPath $bundled -PathType Leaf) { Remove-Item -LiteralPath $bundled -Force }
+    }
   }
 }
 
