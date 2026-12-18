@@ -383,6 +383,7 @@ function patchUpdateAndLinks(panelDir) {
         (None, None)
     };`,
           `    let _source_preference = preferences::update_source(&app_handle);
+    let mirror_chosen = false;
     let (mirror_candidate, mut mirror_miss): (
         Option<github_download::DownloadCandidate>,
         Option<mirrorchyan::Miss>,
