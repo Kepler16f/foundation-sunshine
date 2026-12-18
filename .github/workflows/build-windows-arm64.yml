@@ -9,7 +9,7 @@ on:
       version:
         description: 'Target version string (without leading v)'
         required: false
-        default: '2026.1217.1.arm64'
+        default: '2026.1217.2.arm64'
 
 permissions:
   contents: read
@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TARGET_VERSION: ${{ inputs.version || '2026.1217.1.arm64' }}
-  PANEL_VERSION: '2026.1217.1-arm64'
+  TARGET_VERSION: ${{ inputs.version || '2026.1217.2.arm64' }}
+  PANEL_VERSION: '2026.1217.2-arm64'
 
 jobs:
   build_panel_arm64:
@@ -50,6 +50,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Setup Rust (aarch64-pc-windows-msvc)
         uses: dtolnay/rust-toolchain@stable
@@ -124,6 +129,26 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target aarch64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Fetch foundation-ui and build Setup UI (ARM64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = (Get-Content scripts/ci/foundation-ui.sha -Raw).Trim()
+          $dir = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) 'ds5-ui-m3e'
+          if (-not (Test-Path $dir)) {
+            git init -q $dir
+            git -C $dir fetch -q --depth 1 https://github.com/AlkaidLab/foundation-ui $sha
+            git -C $dir -c advice.detachedHead=false checkout -q FETCH_HEAD
+            npm ci --prefix $dir
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $outDir = Join-Path $env:GITHUB_WORKSPACE 'panel-arm64-out'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          ./scripts/build-setup-ui.ps1 `
+            -FoundationUi $dir `
+            -Output (Join-Path $outDir 'foundation-setup-ui.exe') `
+            -Target aarch64-pc-windows-msvc
 
       - name: Stage and verify Panel ARM64 binaries
         shell: pwsh
@@ -296,8 +321,8 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DSUNSHINE_ASSETS_DIR=assets \
             -DSUNSHINE_PUBLISHER_NAME="Kepler16f-WoA" \
-            -DSUNSHINE_PUBLISHER_WEBSITE="https://github.com/AlkaidLab/foundation-sunshine" \
-            -DSUNSHINE_PUBLISHER_ISSUE_URL="https://github.com/AlkaidLab/foundation-sunshine/issues"
+            -DSUNSHINE_PUBLISHER_WEBSITE="https://github.com/Kepler16f/foundation-sunshine" \
+            -DSUNSHINE_PUBLISHER_ISSUE_URL="https://github.com/Kepler16f/foundation-sunshine/issues"
 
       - name: Build Sunshine (Windows ARM64)
         shell: msys2 {0}
@@ -317,6 +342,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/ci/check-windows-release.py build/sunshine.exe
+          python3 scripts/ci/check-windows-release.py build/tools/sunshine-installer-shell.exe --stack-only
           for tool in dxgi-info audio-info sunshinesvc alkaidlab_pyrowave_probe; do
             python3 scripts/ci/check-windows-release.py "build/tools/$tool.exe"
           done
@@ -325,6 +351,7 @@ jobs:
           targets = [
             "build/sunshine.exe",
             "build/tools/sunshinesvc.exe",
+            "build/tools/sunshine-installer-shell.exe",
             "build/tools/dxgi-info.exe",
             "build/tools/audio-info.exe",
             "build/tools/qiin-tabtip.exe",
@@ -395,13 +422,40 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Stage and upload installer inputs artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf installer-inputs
+          mkdir -p installer-inputs
+          cp build/sunshine_installer.iss installer-inputs/sunshine_installer.iss
+          cp build/tools/sunshine-installer-shell.exe installer-inputs/sunshine-installer-shell.exe
+
+      - name: Upload installer inputs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sunshine-installer-inputs-arm64
+          path: installer-inputs
+          if-no-files-found: error
+          retention-days: 7
+
   package_arm64:
-    name: Package Portable (Windows ARM64)
+    name: Package Portable & Installer (Windows ARM64)
     needs: [build_panel_arm64, build_sunshine_arm64]
     if: always() && !cancelled() && needs.build_sunshine_arm64.result == 'success'
     runs-on: windows-11-arm
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Download Core staging
         uses: actions/download-artifact@v4
         with:
@@ -413,7 +467,32 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: sunshine-panel-arm64
-          path: package/Sunshine/assets/gui
+          path: panel-arm64-in
+
+      - name: Stage Panel binaries and Setup UI
+        if: needs.build_panel_arm64.result == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $guiDir = "package/Sunshine/assets/gui"
+          New-Item -ItemType Directory -Force -Path $guiDir | Out-Null
+          foreach ($f in @("sunshine-gui.exe", "alkaidlab-plugin-stylus.dll", "WebView2Loader.dll")) {
+            $src = Join-Path "panel-arm64-in" $f
+            if (Test-Path $src) {
+              Copy-Item $src (Join-Path $guiDir $f) -Force
+            }
+          }
+          $setupUi = Join-Path (Resolve-Path "panel-arm64-in").Path "foundation-setup-ui.exe"
+          if (-not (Test-Path $setupUi)) {
+            throw "foundation-setup-ui.exe not found in panel-arm64-in artifact"
+          }
+          "SETUP_UI_EXE=$setupUi" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Download installer inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: sunshine-installer-inputs-arm64
+          path: installer-inputs
 
       - name: Fallback to official Panel if ARM64 Panel failed
         if: needs.build_panel_arm64.result != 'success'
@@ -428,7 +507,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "package/Sunshine/assets/gui" | Out-Null
           Expand-Archive -Path $zip -DestinationPath "package/Sunshine/assets/gui" -Force
 
-      - name: Audit packaged binaries and create ZIP
+      - name: Audit packaged binaries and create Portable ZIP
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -456,7 +535,112 @@ jobs:
           Compress-Archive -Path "package/Sunshine/*" -DestinationPath "dist/$zipName" -CompressionLevel Optimal -Force
           Get-ChildItem "dist" | Format-Table Name, Length
 
-      - name: Upload Portable ARM64 Artifact
+      - name: Cache Inno Setup 6
+        id: inno-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\Program Files (x86)\Inno Setup 6
+          key: inno-setup-arm64-6.7.3
+
+      - name: Install Inno Setup 6
+        if: steps.inno-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe"
+          $installer = "$env:TEMP\innosetup.exe"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $signature = Get-AuthenticodeSignature -FilePath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -cne 'Pyrsys B.V.') {
+            throw "Unexpected Inno Setup installer signature: $($signature.Status) $($signature.SignerCertificate.Subject)"
+          }
+          Start-Process -FilePath $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait
+
+      - name: Build Windows Installer (ARM64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $issPath = (Resolve-Path "installer-inputs/sunshine_installer.iss").Path
+          $stagingDir = (Resolve-Path "package/Sunshine").Path
+          $repoRoot = (Resolve-Path ".").Path
+          $outEngineDir = Join-Path $repoRoot "cpack_artifacts"
+          New-Item -ItemType Directory -Force -Path $outEngineDir | Out-Null
+
+          $issLines = Get-Content -LiteralPath $issPath -Encoding UTF8
+          $replacements = @{
+            '#define MySourceDir '   = ('#define MySourceDir "{0}"' -f $stagingDir)
+            '#define MyIconFile '    = ('#define MyIconFile "{0}"' -f (Join-Path $repoRoot 'assets\brand\sunshine.ico'))
+            '#define MyWelcomeBmp '  = ('#define MyWelcomeBmp "{0}"' -f (Join-Path $repoRoot 'assets\installer\welcome.bmp'))
+            '#define MySmallBmp '    = ('#define MySmallBmp "{0}"' -f (Join-Path $repoRoot 'assets\installer\wizard_small.bmp'))
+            '#define MyLicenseFile ' = ('#define MyLicenseFile "{0}"' -f (Join-Path $repoRoot 'LICENSE'))
+            'OutputDir='             = ('OutputDir={0}' -f $outEngineDir)
+          }
+          $matched = @{}
+          $updatedLines = foreach ($line in $issLines) {
+            $replaced = $line
+            foreach ($prefix in $replacements.Keys) {
+              if ($line.StartsWith($prefix, [System.StringComparison]::Ordinal)) {
+                $replaced = $replacements[$prefix]
+                $matched[$prefix] = $true
+                break
+              }
+            }
+            $replaced
+          }
+          foreach ($prefix in $replacements.Keys) {
+            if (-not $matched.ContainsKey($prefix)) {
+              throw "Failed updating '$prefix' in $issPath"
+            }
+          }
+          [System.IO.File]::WriteAllLines($issPath, $updatedLines, [System.Text.UTF8Encoding]::new($false))
+
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" $issPath | Tee-Object -FilePath "inno-build.log"
+          $shell = "installer-inputs/sunshine-installer-shell.exe"
+          $engine = Join-Path $outEngineDir "Sunshine-engine.exe"
+          if (-not (Test-Path $engine)) { throw "Sunshine-engine.exe was not produced" }
+
+          $installerName = "Sunshine.v$($env:TARGET_VERSION).WindowsInstaller-arm64.exe"
+          $output = Join-Path "dist" $installerName
+          python tools/pe_symbols.py $shell
+          if ($env:SETUP_UI_EXE -and (Test-Path $env:SETUP_UI_EXE)) {
+            python tools/pe_symbols.py $env:SETUP_UI_EXE
+            python tools/append_installer_payload.py $shell $engine $output --ui $env:SETUP_UI_EXE
+          } else {
+            throw "SETUP_UI_EXE missing: cannot assemble installer without ARM64 setup UI"
+          }
+
+          $bytes = [IO.File]::ReadAllBytes($output)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+          if ($machine -ne 0xAA64) {
+            throw "$installerName is not ARM64 (0xAA64), got 0x$($machine.ToString('X4'))"
+          }
+          $tail = [Text.Encoding]::ASCII.GetString($bytes, [Math]::Max(0, $bytes.Length - 2048), [Math]::Min(2048, $bytes.Length))
+          $footer = $tail.Substring($tail.LastIndexOf("ALKAID-SHELL-PAYLOAD-V1"))
+          foreach ($section in @(@('', $engine), @('ui-', $env:SETUP_UI_EXE))) {
+            $hash = (Get-FileHash -LiteralPath $section[1] -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($footer -notmatch "(?m)^$($section[0])sha256=$hash\r?$") { throw "Installer footer lacks $($section[0])sha256=$hash" }
+          }
+          Write-Output $footer
+
+          $smokeDir = Join-Path $env:RUNNER_TEMP "installer-worker-smoke"
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          $proc = Start-Process -FilePath (Resolve-Path $output).Path -ArgumentList '--selftest-worker', $smokeDir -PassThru
+          if (-not $proc.WaitForExit(120000)) { $proc.Kill(); throw 'installer worker did not finish in 120 s' }
+          $proc.Refresh()
+          if ($proc.ExitCode -ne 0) { throw ('installer worker exited with 0x{0:X8}' -f $proc.ExitCode) }
+          $extractedEngine = Join-Path $smokeDir 'sunshine-engine.exe'
+          $expectedHash = (Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash
+          if (-not (Test-Path $extractedEngine) -or (Get-FileHash -LiteralPath $extractedEngine -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw 'extracted engine differs from packaged engine'
+          }
+          if (-not (Select-String -Path (Join-Path $smokeDir 'events.jsonl') -Pattern 'WorkerStarted' -Quiet)) {
+            throw 'worker wrote no WorkerStarted event'
+          }
+          Get-ChildItem "dist" | Format-Table Name, Length
+
+      - name: Upload ARM64 Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Sunshine-Windows-ARM64-Portable

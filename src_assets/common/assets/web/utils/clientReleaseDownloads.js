@@ -4,14 +4,14 @@
 export const RELEASE_METADATA_PATH = 'https://www.alkaidlab.com/release-metadata'
 
 export const CNB_RELEASE_REPOSITORIES = Object.freeze({
-  sunshine: 'AlkaidLab/foundation-sunshine-release',
+  sunshine: null,
   androidVplus: 'AlkaidLab/moonlight-vplus-android-release',
   moonlightPc: 'AlkaidLab/moonlight-vplus-pc-release',
   'macos-enhanced': 'AlkaidLab/moonlight-macos-enhanced-release',
 })
 
 export const GITHUB_RELEASE_REPOSITORIES = Object.freeze({
-  sunshine: 'AlkaidLab/foundation-sunshine',
+  sunshine: 'Kepler16f/foundation-sunshine',
   androidVplus: 'qiin2333/moonlight-vplus',
   moonlightPc: 'qiin2333/moonlight-qt',
   'macos-enhanced': 'skyhua0224/moonlight-macos-enhanced',
@@ -69,13 +69,17 @@ export const getReleaseDownloadUrls = (
   githubAssetUrl = null,
   lang = 'zh',
 ) => {
+  const config = getProductConfig(productKey)
   const fallback = getDirectUrls(productKey)
   const github = typeof githubAssetUrl === 'string' && githubAssetUrl
     ? githubAssetUrl
     : fallback.github
+  if (!config?.cnbRepository) {
+    return { official: github, mirror: github }
+  }
   const cnb = typeof githubAssetUrl === 'string' && githubAssetUrl.includes('/download/')
     ? cnbReleaseUrl(
-      getProductConfig(productKey)?.cnbRepository,
+      config.cnbRepository,
       decodeURIComponent(githubAssetUrl.slice(githubAssetUrl.lastIndexOf('/') + 1)),
     )
     : fallback.cnb
@@ -103,7 +107,7 @@ const assetName = pattern => asset => pattern.test(asset?.name || '')
 
 const assetPredicates = {
   sunshine: {
-    windows: [assetType('windows-x64-installer'), assetName(/WindowsInstaller\.exe$/i)],
+    windows: [assetType('windows-arm64-installer'), assetName(/WindowsInstaller-arm64\.exe$/i), assetType('windows-x64-installer'), assetName(/WindowsInstaller\.exe$/i)],
   },
   androidVplus: {
     android: [assetType('android-apk'), assetName(/\.apk$/i)],
@@ -190,13 +194,15 @@ export const resolveReleaseDownloadUrls = async (productKey, device = 'windows',
   const fallback = getReleaseDownloadUrls(productKey, device, null, lang)
   const direct = getDirectUrls(productKey)
 
-  if (lang !== 'zh') {
+  const config = getProductConfig(productKey)
+  const githubOnlyProduct = !config?.cnbRepository
+
+  if (lang !== 'zh' || githubOnlyProduct) {
     try {
       const asset = await fetchGithubLatestAsset(productKey, device)
       if (asset?.browser_download_url) {
-        const config = getProductConfig(productKey)
         const suffix = new URL(asset.browser_download_url).pathname.split('/releases/download/')[1]
-        const mirror = suffix
+        const mirror = !githubOnlyProduct && suffix
           ? `https://cnb.cool/${config.cnbRepository}/-/releases/download/${suffix}`
           : getReleaseDownloadUrls(productKey, device, asset.browser_download_url, lang).mirror
         return {
@@ -204,7 +210,7 @@ export const resolveReleaseDownloadUrls = async (productKey, device = 'windows',
           mirror,
           source: 'github',
           version: null,
-          candidates: [asset.browser_download_url, mirror].filter(Boolean),
+          candidates: [asset.browser_download_url, mirror].filter((url, index, list) => url && list.indexOf(url) === index),
         }
       }
     } catch {
@@ -215,7 +221,7 @@ export const resolveReleaseDownloadUrls = async (productKey, device = 'windows',
       ...fallback,
       source: 'github-fallback',
       version: null,
-      candidates: [fallback.official, direct.cnb].filter(Boolean),
+      candidates: [fallback.official, !githubOnlyProduct ? direct.cnb : null].filter((url, index, list) => url && list.indexOf(url) === index),
     }
   }
 

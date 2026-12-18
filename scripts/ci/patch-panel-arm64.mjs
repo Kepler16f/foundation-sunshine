@@ -248,8 +248,218 @@ function patchVbCable(panelDir) {
   }
 }
 
+function patchRequired(text, replacements, label) {
+  let out = text;
+  for (const [from, to] of replacements) {
+    if (!out.includes(from)) {
+      throw new Error(`Expected pattern not found in ${label}: ${from}`);
+    }
+    out = out.replaceAll(from, to);
+  }
+  return out;
+}
+
+function patchUpdateAndLinks(panelDir) {
+  const forkRepo = 'Kepler16f/foundation-sunshine';
+  const forkOwner = 'Kepler16f';
+
+  const metadataPath = path.join(panelDir, 'src-tauri', 'src', 'update', 'metadata.rs');
+  if (fs.existsSync(metadataPath)) {
+    let rs = fs.readFileSync(metadataPath, 'utf8').replace(/\r\n/g, '\n');
+    rs = patchRequired(
+      rs,
+      [
+        [
+          '"https://api.github.com/repos/AlkaidLab/foundation-sunshine/releases/latest"',
+          `"https://api.github.com/repos/${forkRepo}/releases/latest"`,
+        ],
+        [
+          '"https://api.github.com/repos/AlkaidLab/foundation-sunshine/releases?per_page=30"',
+          `"https://api.github.com/repos/${forkRepo}/releases?per_page=30"`,
+        ],
+        [
+          'const GITHUB_OWNER: &str = "AlkaidLab";',
+          `const GITHUB_OWNER: &str = "${forkOwner}";`,
+        ],
+        [
+          '"https://github.com/AlkaidLab/foundation-sunshine/releases/tag"',
+          `"https://github.com/${forkRepo}/releases/tag"`,
+        ],
+        [
+          '"https://github.com/AlkaidLab/foundation-sunshine/releases/download"',
+          `"https://github.com/${forkRepo}/releases/download"`,
+        ],
+        [
+          '        "windows-x64-installer"\n            | "windows-x64-portable"',
+          '        "windows-arm64-installer"\n            | "windows-arm64-portable"\n            | "windows-x64-installer"\n            | "windows-x64-portable"',
+        ],
+        [
+          `    if lower.starts_with("sunshine")
+        && (lower.ends_with(".exe") || lower.ends_with(".msi"))
+        && normalized.contains("windowsinstaller")
+    {
+        return Some("windows-x64-installer");
+    }
+    if lower.starts_with("sunshine") && lower.contains("portable") && lower.ends_with(".zip") {
+        return Some("windows-x64-portable");
+    }`,
+          `    if lower.starts_with("sunshine")
+        && (lower.ends_with(".exe") || lower.ends_with(".msi"))
+        && normalized.contains("windowsinstaller")
+    {
+        if normalized.contains("arm64") {
+            return Some("windows-arm64-installer");
+        }
+        return Some("windows-x64-installer");
+    }
+    if lower.starts_with("sunshine") && lower.contains("portable") && lower.ends_with(".zip") {
+        if normalized.contains("arm64") {
+            return Some("windows-arm64-portable");
+        }
+        return Some("windows-x64-portable");
+    }`,
+        ],
+        [
+          `pub(crate) async fn resolve_catalog(channel: UpdateChannel) -> Result<ReleaseCatalog, String> {
+    if current_locale_is_chinese().await {
+        let overall_deadline = Instant::now() + METADATA_OVERALL_TIMEOUT;
+        // One host first, the mirror only when it failed: a check is one request, not two.
+        if let Ok(catalog) = fetch_metadata_endpoint(METADATA_COM_URL, false, overall_deadline).await {
+            return ensure_channel_candidates(catalog, channel).await;
+        }
+        if let Ok(catalog) = fetch_metadata_endpoint(METADATA_CN_URL, true, overall_deadline).await {
+            return ensure_channel_candidates(catalog, channel).await;
+        }
+
+        if let Ok(catalog) = fetch_cnb_catalog().await {
+            return ensure_channel_candidates(catalog, channel).await;
+        }
+        return fetch_github_catalog(channel).await;
+    }
+
+    fetch_github_catalog(channel).await
+}`,
+          `pub(crate) async fn resolve_catalog(channel: UpdateChannel) -> Result<ReleaseCatalog, String> {
+    fetch_github_catalog(channel).await
+}`,
+        ],
+      ],
+      metadataPath
+    );
+    fs.writeFileSync(metadataPath, rs, 'utf8');
+    console.log(`Patched ${metadataPath} for ${forkRepo} GitHub ARM64 releases`);
+  }
+
+  const updateRsPath = path.join(panelDir, 'src-tauri', 'src', 'update.rs');
+  if (fs.existsSync(updateRsPath)) {
+    let rs = fs.readFileSync(updateRsPath, 'utf8').replace(/\r\n/g, '\n');
+    rs = patchRequired(
+      rs,
+      [
+        ['"windows-x64-installer"', '"windows-arm64-installer"'],
+        [
+          `    let expected_prefix: &[&str] = match parsed.host_str() {
+        Some("github.com") => &["AlkaidLab", "foundation-sunshine", "releases", "download"],
+        Some("cnb.cool") => &[
+            "AlkaidLab",
+            "foundation-sunshine-release",
+            "-",
+            "releases",
+            "download",
+        ],
+        _ => return Err("下载地址不是允许的 Foundation Sunshine Release 地址".to_string()),
+    };`,
+          `    let expected_prefix: &[&str] = match parsed.host_str() {
+        Some("github.com") => &["${forkOwner}", "foundation-sunshine", "releases", "download"],
+        _ => return Err("下载地址不是允许的 Foundation Sunshine Release 地址".to_string()),
+    };`,
+        ],
+        [
+          `    let source_preference = preferences::update_source(&app_handle);
+    let mirror_chosen = !github_only && source_preference == "mirror";
+    let (mirror_candidate, mut mirror_miss) = if mirror_chosen {
+        mirror_download_candidate(&app_handle, target_version.as_deref()).await
+    } else {
+        (None, None)
+    };`,
+          `    let _source_preference = preferences::update_source(&app_handle);
+    let (mirror_candidate, mut mirror_miss): (
+        Option<github_download::DownloadCandidate>,
+        Option<mirrorchyan::Miss>,
+    ) = (None, None);`,
+        ],
+        [
+          `    let wants_cnb_probe = !github_only
+        && source_preference != "github"
+        && !offers.iter().any(|offer| offer.name == "CNB")
+        && metadata::current_locale_is_chinese().await;`,
+          '    let wants_cnb_probe = false;',
+        ],
+      ],
+      updateRsPath
+    );
+    fs.writeFileSync(updateRsPath, rs, 'utf8');
+    console.log(`Patched ${updateRsPath} for ${forkRepo} ARM64 updates and repair`);
+  }
+
+  const trayActionsPath = path.join(panelDir, 'src-tauri', 'src', 'tray', 'actions.rs');
+  if (fs.existsSync(trayActionsPath)) {
+    let rs = fs.readFileSync(trayActionsPath, 'utf8').replace(/\r\n/g, '\n');
+    rs = patchRequired(
+      rs,
+      [['https://github.com/AlkaidLab/foundation-sunshine', `https://github.com/${forkRepo}`]],
+      trayActionsPath
+    );
+    fs.writeFileSync(trayActionsPath, rs, 'utf8');
+    console.log(`Patched ${trayActionsPath} for ${forkRepo}`);
+  }
+
+  const homeIndexPath = path.join(panelDir, 'src', 'renderer', 'home', 'index.vue');
+  if (fs.existsSync(homeIndexPath)) {
+    let vue = fs.readFileSync(homeIndexPath, 'utf8').replace(/\r\n/g, '\n');
+    vue = patchRequired(
+      vue,
+      [
+        ["const FOUNDATION_REPOSITORY = 'AlkaidLab/foundation-sunshine'", `const FOUNDATION_REPOSITORY = '${forkRepo}'`],
+        [
+          "const CNB_RELEASES_URL = 'https://cnb.cool/AlkaidLab/foundation-sunshine-release/-/releases'",
+          'const CNB_RELEASES_URL = GITHUB_RELEASES_URL',
+        ],
+        [
+          "if (segments[0] !== 'AlkaidLab' || segments[1] !== 'foundation-sunshine'",
+          `if (segments[0] !== '${forkOwner}' || segments[1] !== 'foundation-sunshine'`,
+        ],
+        [
+          "return (type === 'windows-x64-installer' || (!type && name.toLowerCase().includes('windowsinstaller')))",
+          "return (type === 'windows-arm64-installer' || (!type && name.toLowerCase().includes('windowsinstaller') && name.toLowerCase().includes('arm64')))",
+        ],
+        ["    if (language === 'zh') {", "    if (false && language === 'zh') {"],
+      ],
+      homeIndexPath
+    );
+    fs.writeFileSync(homeIndexPath, vue, 'utf8');
+    console.log(`Patched ${homeIndexPath} for ${forkRepo}`);
+  }
+
+  for (const rel of [
+    ['src', 'renderer', 'components', 'PanelHome.vue'],
+    ['src', 'renderer', 'components', 'SidebarMenu.vue'],
+  ]) {
+    const filePath = path.join(panelDir, ...rel);
+    if (fs.existsSync(filePath)) {
+      let vue = fs.readFileSync(filePath, 'utf8');
+      if (vue.includes('https://github.com/AlkaidLab/foundation-sunshine')) {
+        vue = vue.replaceAll('https://github.com/AlkaidLab/foundation-sunshine', `https://github.com/${forkRepo}`);
+        fs.writeFileSync(filePath, vue, 'utf8');
+        console.log(`Patched ${filePath} for ${forkRepo}`);
+      }
+    }
+  }
+}
+
 patchCrashWinRs(path.join(panelRoot, 'src-tauri', 'src', 'crash', 'win.rs'));
 if (usbipManifestArg) {
   patchUsbipCompatibility(panelRoot, path.resolve(usbipManifestArg));
 }
 patchVbCable(panelRoot);
+patchUpdateAndLinks(panelRoot);

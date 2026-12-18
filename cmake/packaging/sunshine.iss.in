@@ -253,6 +253,7 @@ Source: "{#MySourceDir}\scripts\update-quiesce.ps1"; DestDir: "{tmp}"; Flags: do
 ; Main application
 Source: "{#MySourceDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion; Components: application
 Source: "{#MySourceDir}\zlib1.dll"; DestDir: "{app}"; Flags: ignoreversion; Components: application
+Source: "{#MySourceDir}\minhook-detours.ARM64.Release.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: application
 ; Source: inno-setup-files-20261117.
 Source: "{#MySourceDir}\NOTICE"; DestDir: "{app}"; Flags: ignoreversion; Components: application
 Source: "{#MySourceDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion; Components: application

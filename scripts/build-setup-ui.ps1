@@ -5,7 +5,8 @@
 
 param(
     [Parameter(Mandatory)][string]$FoundationUi,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [string]$Target = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,8 +49,16 @@ try {
     # $PSNativeCommandUseErrorActionPreference is PowerShell 7.4+ only; 5.1
     # hosts ignore it, so a refused prune must be caught by its exit code.
     if ($LASTEXITCODE -ne 0) { throw "prune-setup-ui.py failed with exit code $LASTEXITCODE" }
-    cargo build --release --locked --manifest-path installer-ui/Cargo.toml
-    $built = Join-Path $work 'installer-ui/target/release/foundation-setup-ui.exe'
+    $cargoArgs = @('build', '--release', '--locked', '--manifest-path', 'installer-ui/Cargo.toml')
+    if ($Target) { $cargoArgs += @('--target', $Target) }
+    cargo @cargoArgs
+    if ($LASTEXITCODE -ne 0) { throw "setup-ui cargo build failed with exit code $LASTEXITCODE" }
+    $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $work 'installer-ui/target' }
+    $built = if ($Target) {
+        Join-Path $targetRoot "$Target/release/foundation-setup-ui.exe"
+    } else {
+        Join-Path $targetRoot 'release/foundation-setup-ui.exe'
+    }
     if (-not (Test-Path -LiteralPath $built) -or (Get-Item -LiteralPath $built).Length -eq 0) { throw 'foundation-setup-ui.exe was not produced' }
     New-Item -ItemType Directory -Force -Path (Split-Path $Output -Parent) | Out-Null
     Copy-Item -LiteralPath $built -Destination $Output -Force

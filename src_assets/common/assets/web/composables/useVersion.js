@@ -4,7 +4,7 @@ import SunshineVersion from '../sunshine_version.js'
 import { trackEvents } from '../config/telemetry.js'
 import { apiJson } from '../utils/apiFetch.js'
 
-const GITHUB_API_BASE = 'https://api.github.com/repos/qiin2333/Sunshine/releases'
+const GITHUB_API_BASE = 'https://api.github.com/repos/Kepler16f/foundation-sunshine/releases'
 
 export const VERSION_CHECK_STATUS = Object.freeze({
   IDLE: 'idle',
